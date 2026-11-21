@@ -2,3 +2,4 @@
 ard-out/
 examples/*/gen/
 examples/*/.still-entry.ard
+examples/*/e2e/*.png

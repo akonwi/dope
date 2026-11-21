@@ -1,0 +1,143 @@
+use ard/embed
+use dram
+use still/html
+use go:encoding/json
+use go:strings
+
+/// How patched elements are applied to the page.
+enum Mode { outer, inner, replace, prepend, append, before, after, remove }
+
+private fn mode_name(mode: Mode) Str {
+  match mode {
+    Mode::outer => "outer",
+    Mode::inner => "inner",
+    Mode::replace => "replace",
+    Mode::prepend => "prepend",
+    Mode::append => "append",
+    Mode::before => "before",
+    Mode::after => "after",
+    Mode::remove => "remove",
+  }
+}
+
+let assets = embed::fs(["assets/datastar.js"])
+
+/// Serve the bundled Datastar client at `/_still/datastar.js`.
+fn mount(app: &mut dram::App) {
+  app.get("/_still/datastar.js", fn(request: dram::Request, response: &mut dram::Response) {
+    let body = assets.read_file("assets/datastar.js").expect("bundled datastar.js")
+    response.headers.set("Cache-Control", "public, max-age=3600")
+    response.data(200, "text/javascript; charset=utf-8", body)
+  })
+}
+
+/// The script tag that loads the bundled Datastar client.
+fn client() html::Html {
+  html::script([html::input_type("module"), html::src("/_still/datastar.js")], [])
+}
+
+// One-shot responses. Datastar applies a text/html reply as an element patch,
+// so handlers that change one thing need no event stream.
+
+/// Reply with elements to morph into the page by their ids.
+fn respond(response: &mut dram::Response, content: html::Html) {
+  response.data(200, "text/html; charset=utf-8", content.value.bytes())
+}
+
+/// Reply with elements patched at `selector` using `mode`.
+fn respond_at(response: &mut dram::Response, selector: Str, mode: Mode, content: html::Html) {
+  response.headers.set("datastar-selector", selector)
+  response.headers.set("datastar-mode", mode_name(mode))
+  respond(response, content)
+}
+
+/// Reply with signals to merge into the page's signal store.
+fn respond_signals(response: &mut dram::Response, signals: Any) {
+  response.json(200, signals)
+}
+
+/// Reply with no changes.
+fn respond_nothing(response: &mut dram::Response) {
+  response.data(204, "text/html; charset=utf-8", [])
+}
+
+// Event streams, for several patches or long-lived updates.
+
+/// Morph elements into the page by their ids. Returns false once the client
+/// has gone away.
+fn patch(stream: &mut dram::EventStream, content: html::Html) Bool {
+  stream.send(data: prefix_lines("elements", content.value), event: "datastar-patch-elements")
+}
+
+/// Patch elements at `selector` using `mode`.
+fn patch_at(stream: &mut dram::EventStream, selector: Str, mode: Mode, content: html::Html) Bool {
+  let lines = &mut List::new<Str>()
+  lines.push("selector {selector}")
+  if mode != Mode::outer {
+    lines.push("mode {mode_name(mode)}")
+  }
+  if content.value != "" {
+    lines.push(prefix_lines("elements", content.value))
+  }
+  stream.send(data: strings::Join(lines.*, "\n"), event: "datastar-patch-elements")
+}
+
+/// Remove the elements matching `selector`.
+fn remove(stream: &mut dram::EventStream, selector: Str) Bool {
+  patch_at(stream, selector, Mode::remove, html::empty())
+}
+
+/// Merge `signals` (anything JSON-encodable) into the page's signal store.
+fn patch_signals(stream: &mut dram::EventStream, signals: Any) Bool {
+  let encoded = json::Marshal(signals).expect("signals must be JSON-encodable")
+  stream.send(data: prefix_lines("signals", Str::from(encoded)), event: "datastar-patch-signals")
+}
+
+private fn prefix_lines(prefix: Str, body: Str) Str {
+  let lines = &mut List::new<Str>()
+  for line in strings::Split(body, "\n") {
+    lines.push("{prefix} {line}")
+  }
+  strings::Join(lines.*, "\n")
+}
+
+// Reading signals.
+
+/// Decode the signals Datastar sent with a request into `target` (a `&mut`
+/// struct). GET and DELETE carry them in the `datastar` query parameter;
+/// other methods in the JSON body.
+fn read_signals(request: dram::Request, target: Any) Void!Str {
+  let raw = match request.method == "GET" or request.method == "DELETE" {
+    true => request.query("datastar").or("{{}}"),
+    false => Str::from(request.body),
+  }
+  match json::Unmarshal(raw.bytes(), target) {
+    ok => Result::ok(()),
+    err(error) => Result::err(error.error()),
+  }
+}
+
+/// Whether the request came from Datastar rather than a page load.
+fn is_datastar(request: dram::Request) Bool {
+  request.headers.get("Datastar-Request").is_some()
+}
+
+// Attributes. Expressions are Datastar expressions, e.g. `$count + 1`.
+
+fn on(event: Str, expression: Str) html::Attr { html::attr("data-on:{event}", expression) }
+fn bind(signal: Str) html::Attr { html::flag("data-bind:{signal}") }
+fn signals(json_object: Str) html::Attr { html::attr("data-signals", json_object) }
+fn text(expression: Str) html::Attr { html::attr("data-text", expression) }
+fn show(expression: Str) html::Attr { html::attr("data-show", expression) }
+fn class(name: Str, expression: Str) html::Attr { html::attr("data-class:{name}", expression) }
+fn attr(name: Str, expression: Str) html::Attr { html::attr("data-attr:{name}", expression) }
+fn init(expression: Str) html::Attr { html::attr("data-init", expression) }
+fn indicator(signal: Str) html::Attr { html::flag("data-indicator:{signal}") }
+
+// Actions, for use inside attribute expressions.
+
+fn get(url: Str) Str { "@get('{url}')" }
+fn post(url: Str) Str { "@post('{url}')" }
+fn put(url: Str) Str { "@put('{url}')" }
+fn patch_action(url: Str) Str { "@patch('{url}')" }
+fn delete(url: Str) Str { "@delete('{url}')" }

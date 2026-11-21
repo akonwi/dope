@@ -1,5 +1,6 @@
 use ard/embed
 use dram
+use still/html
 use go:encoding/json
 use go:mime
 use go:path
@@ -73,4 +74,9 @@ fn bad_request(response: &mut dram::Response, message: Str) {
 /// Reply to a procedure that produced no value.
 fn reply_void(response: &mut dram::Response) {
   response.json(200, ["ok": Maybe::new<Int>()])
+}
+
+/// Reply with a full HTML page.
+fn page(response: &mut dram::Response, document: html::Html) {
+  response.data(200, "text/html; charset=utf-8", document.value.bytes())
 }

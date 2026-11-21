@@ -1,0 +1,164 @@
+use dram
+use go:strconv
+use still
+use still/datastar as ds
+use still/html as h
+use todos/rpc/todos
+
+/// The signals the page declares. Datastar sends them with every action.
+private struct Signals {
+  title: Str?,
+  priority: Str?,
+  query: Str?,
+}
+
+private fn read(request: dram::Request) Signals {
+  mut signals = Signals{}
+  // Malformed signals behave like an empty form.
+  let _ = ds::read_signals(request, &mut signals)
+  signals
+}
+
+fn register(app: &mut dram::App) {
+  ds::mount(app)
+
+  app.get("/", fn(request: dram::Request, response: &mut dram::Response) {
+    still::page(response, page())
+  })
+
+  // Several patches plus a signal reset: use an event stream.
+  app.post("/todos", fn(request: dram::Request, response: &mut dram::Response) {
+    let signals = read(request)
+    let draft = todos::NewTodo{
+      title: signals.title.or(""),
+      priority: parse_priority(signals.priority.or("normal")),
+    }
+    match todos::add(draft) {
+      ok => response.sse(fn(stream) {
+        ds::patch(stream, h::fragment([
+          todo_list(todos::search(signals.query)),
+          stats(todos::stats()),
+          error_box(""),
+        ]))
+        ds::patch_signals(stream, ["title": ""])
+      }),
+      err(invalid) => ds::respond(response, error_box("{invalid.field}: {invalid.message}")),
+    }
+  })
+
+  // One patch: a plain text/html reply is enough.
+  app.post("/todos/:id/toggle", fn(request: dram::Request, response: &mut dram::Response) {
+    let signals = read(request)
+    match todos::toggle(route_id(request)) {
+      ok => ds::respond(response, list_and_stats(signals.query)),
+      err(missing) => ds::respond(response, error_box("No todo with id {missing.id}")),
+    }
+  })
+
+  app.delete("/todos/:id", fn(request: dram::Request, response: &mut dram::Response) {
+    let signals = read(request)
+    todos::remove(route_id(request))
+    ds::respond(response, list_and_stats(signals.query))
+  })
+
+  app.get("/search", fn(request: dram::Request, response: &mut dram::Response) {
+    ds::respond(response, todo_list(todos::search(read(request).query)))
+  })
+}
+
+private fn route_id(request: dram::Request) Int {
+  match strconv::Atoi(request.param("id").or("")) {
+    ok(id) => id,
+    err => 0,
+  }
+}
+
+private fn parse_priority(name: Str) todos::Priority {
+  match name {
+    "low" => todos::Priority::low,
+    "high" => todos::Priority::high,
+    _ => todos::Priority::normal,
+  }
+}
+
+private fn priority_name(priority: todos::Priority) Str {
+  match priority {
+    todos::Priority::low => "low",
+    todos::Priority::normal => "normal",
+    todos::Priority::high => "high",
+  }
+}
+
+// Components. The page and every patch render through the same functions.
+
+fn page() h::Html {
+  h::document("still · todos", [h::stylesheet("/style.css"), ds::client()], [
+    h::main_([ds::signals("{{title: '', priority: 'normal', query: ''}}")], [
+      h::h1([], [h::text("todos")]),
+      h::p([h::class("sub")], [
+        h::text("Ard-rendered HTML · Datastar patches · "),
+        h::a([h::href("/spa/")], [h::text("typed RPC version")]),
+      ]),
+      add_form(),
+      error_box(""),
+      h::input([
+        h::id("search"),
+        h::input_type("search"),
+        h::placeholder("Search"),
+        ds::bind("query"),
+        ds::on("input__debounce.200ms", ds::get("/search")),
+      ]),
+      todo_list(todos::list()),
+      stats(todos::stats()),
+    ]),
+  ])
+}
+
+fn add_form() h::Html {
+  h::form([h::id("add"), ds::on("submit", ds::post("/todos"))], [
+    h::input([h::placeholder("What needs doing?"), h::attr("autocomplete", "off"), ds::bind("title")]),
+    h::select_([ds::bind("priority")], [
+      h::option([h::value("low")], [h::text("low")]),
+      h::option([h::value("normal")], [h::text("normal")]),
+      h::option([h::value("high")], [h::text("high")]),
+    ]),
+    h::button([], [h::text("Add")]),
+  ])
+}
+
+fn error_box(message: Str) h::Html {
+  h::p([h::id("error"), h::attr("role", "alert")], [h::text(message)])
+}
+
+fn todo_list(items: [todos::Todo]) h::Html {
+  h::ul([h::id("list")], [h::each(items, todo_item)])
+}
+
+fn todo_item(todo: todos::Todo) h::Html {
+  let priority = priority_name(todo.priority)
+  let state = match todo.done {
+    true => "done",
+    false => "",
+  }
+  h::li([h::id("todo-{todo.id}"), h::class(state)], [
+    h::label([], [
+      h::input([
+        h::input_type("checkbox"),
+        h::flag_if("checked", todo.done),
+        ds::on("change", ds::post("/todos/{todo.id}/toggle")),
+      ]),
+      h::text(" "),
+      h::span([], [h::text(todo.title)]),
+    ]),
+    h::em([h::class("p-{priority}")], [h::text(priority)]),
+    h::button([h::aria("label", "Delete"), ds::on("click", ds::delete("/todos/{todo.id}"))], [h::text("×")]),
+  ])
+}
+
+fn stats(summary: todos::Stats) h::Html {
+  h::footer([h::id("stats")], [h::text("{summary.open} open of {summary.total}")])
+}
+
+private fn list_and_stats(query: Str?) h::Html {
+  h::fragment([todo_list(todos::search(query)), stats(todos::stats()), error_box("")])
+}

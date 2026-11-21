@@ -1,8 +1,12 @@
 # still
 
 A spike of a full-stack web framework for [Ard](https://ard.run): an Ard
-backend on [Dram](../dram), a generated, fully typed RPC client for the
-browser, and the whole site embedded into one binary.
+backend on [Dram](../dram), server-rendered HTML made interactive with
+[Datastar](https://data-star.dev), a generated, fully typed RPC client for
+richer browser code, and the whole site embedded into one binary.
+
+The same Ard functions serve both styles: pages call `rpc/` functions
+directly, and the browser calls them through the generated client.
 
 ## How it works
 
@@ -20,6 +24,45 @@ gen/     ──► embed::fs ──┴► ard build ──► one binary
   client's types come from the real checked signatures, not annotations.
 - `still::serve_static` serves an embedded `public/` for every unmatched GET.
 - `gen/rpc.ard` serves the client at `/_still/rpc.js` (and `.d.ts`).
+
+## Hypermedia pages: `still/html` + `still/datastar`
+
+Components are plain Ard functions returning `html::Html`. The full page and
+every patch render through the same functions, and `html::text` escapes, so
+markup can't be injected by data.
+
+```ard
+use still/datastar as ds
+use still/html as h
+
+fn todo_item(todo: todos::Todo) h::Html {
+  h::li([h::id("todo-{todo.id}")], [
+    h::span([], [h::text(todo.title)]),
+    h::button([ds::on("click", ds::delete("/todos/{todo.id}"))], [h::text("×")]),
+  ])
+}
+
+app.delete("/todos/:id", fn(request, response) {
+  todos::remove(route_id(request))
+  ds::respond(response, todo_list(todos::list()))   // one patch: plain text/html
+})
+
+app.post("/todos", fn(request, response) {
+  response.sse(fn(stream) {                          // several: an event stream
+    ds::patch(stream, h::fragment([todo_list(todos::list()), stats(todos::stats())]))
+    ds::patch_signals(stream, ["title": ""])
+  })
+})
+```
+
+- `ds::mount(app)` serves a bundled Datastar v1.0.5 at `/_still/datastar.js`
+  (no CDN; `ds::client()` is its script tag).
+- `ds::read_signals(request, &mut target)` decodes the page's signals (query
+  string for GET/DELETE, body otherwise).
+- `ds::respond*` for one-shot replies; `ds::patch*` / `ds::remove` /
+  `ds::patch_signals` on a Dram event stream.
+- Attribute helpers: `on`, `bind`, `signals`, `text`, `show`, `class`, `attr`,
+  `init`, `indicator`; action helpers `get`, `post`, `put`, `delete`.
 
 ## Ard → wire → TypeScript
 
@@ -47,7 +90,13 @@ throws `RpcError`; domain errors are values in `err`.
 (cd cmd/still && go build -o ../../bin/still .)
 ./bin/still gen examples/todos
 (cd examples/todos && ard build main.ard --out ../../bin/todos)
-./bin/todos   # http://localhost:8091
+./bin/todos   # http://localhost:8091 (Datastar), /spa/ (typed RPC client)
+```
+
+Browser test (Playwright + Chromium), with the server running:
+
+```sh
+bun examples/todos/e2e/browser.mjs
 ```
 
 Type-check the frontend against the generated types (`examples/todos/tsconfig.json`
@@ -72,6 +121,8 @@ cd examples/todos && tsc -p .
   `TypeInfo.ModulePath` instead. Draft issue: `/tmp/ardsig/issue-draft.md`.
 - Ard unions and `Result` values encode but don't decode, so they're rejected
   as parameters. Enums encode as integers.
+- Ard has no `if` expression and no `Str::from_bytes`; use `match` and
+  `Str::from([Byte])`.
 - Argument structs give every field a `?` type, so generated code needs no zero
   values and missing arguments are detected after decoding.
 
@@ -79,7 +130,8 @@ cd examples/todos && tsc -p .
 
 - `still build` / `still dev` (gen → build in one step; dev mode serving from
   disk, rebuild on change).
-- Hypermedia pages: Ard-rendered HTML with Datastar-style SSE patches.
+- Long-lived SSE streams that push updates to every open tab (needs a small
+  broadcast primitive).
 - Static prerendering of pages at build time.
 - Vite/SPA integration, streaming (SSE) procedures, generic struct types,
   dependency types as parameters, stricter decoding (unknown fields).

@@ -2,11 +2,13 @@ use ard/embed
 use dram
 use still
 use todos/gen/rpc
+use todos/pages
 
 let public = embed::fs(["public"]).sub("public").expect("embedded public files")
 
 fn main() {
   let app = &mut dram::App::new()
+  pages::register(app)
   rpc::register(app)
   still::serve_static(app, public)
   app.listen(port: 8091).expect("Failed to start server")

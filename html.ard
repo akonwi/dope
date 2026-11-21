@@ -1,0 +1,152 @@
+use go:html as gohtml
+use go:strings
+
+/// Rendered, safe HTML. Build it with the constructors in this module:
+/// `text` escapes, `raw` trusts its input.
+struct Html {
+  value: Str,
+}
+
+/// One HTML attribute. A `none` value renders as a bare boolean attribute.
+struct Attr {
+  name: Str,
+  value: Str?,
+}
+
+fn text(content: Str) Html {
+  Html{value: gohtml::EscapeString(content)}
+}
+
+/// Insert markup without escaping. Never pass user input.
+fn raw(markup: Str) Html {
+  Html{value: markup}
+}
+
+fn fragment(children: [Html]) Html {
+  Html{value: join(children)}
+}
+
+fn empty() Html {
+  Html{value: ""}
+}
+
+/// Render `content` only when `condition` holds.
+fn when(condition: Bool, content: Html) Html {
+  if condition { content } else { empty() }
+}
+
+/// Render one item per element of a list.
+fn each(items: [$T], render: fn($T) Html) Html {
+  let parts = &mut List::new<Str>()
+  for item in items {
+    parts.push(render(item).value)
+  }
+  Html{value: strings::Join(parts.*, "")}
+}
+
+fn el(tag: Str, attrs: [Attr], children: [Html]) Html {
+  Html{value: "<{tag}{render_attrs(attrs)}>{join(children)}</{tag}>"}
+}
+
+/// An element without children or a closing tag, such as `input`.
+fn void_el(tag: Str, attrs: [Attr]) Html {
+  Html{value: "<{tag}{render_attrs(attrs)}>"}
+}
+
+/// A complete HTML document.
+fn document(title: Str, head: [Html], body: [Html]) Html {
+  let meta = "<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+  Html{value: "<!doctype html><html lang=\"en\"><head>{meta}<title>{gohtml::EscapeString(title)}</title>{join(head)}</head><body>{join(body)}</body></html>"}
+}
+
+private fn join(children: [Html]) Str {
+  let parts = &mut List::new<Str>()
+  for child in children {
+    parts.push(child.value)
+  }
+  strings::Join(parts.*, "")
+}
+
+private fn render_attrs(attrs: [Attr]) Str {
+  let parts = &mut List::new<Str>()
+  for attribute in attrs {
+    if attribute.name != "" {
+      match attribute.value {
+        value => parts.push(" {attribute.name}=\"{gohtml::EscapeString(value)}\""),
+        _ => parts.push(" {attribute.name}"),
+      }
+    }
+  }
+  strings::Join(parts.*, "")
+}
+
+// Attributes
+
+fn attr(name: Str, value: Str) Attr {
+  Attr{name: name, value: Maybe::new(value)}
+}
+
+/// An attribute that renders nothing; useful in conditionals.
+fn none() Attr {
+  Attr{name: ""}
+}
+
+/// A boolean attribute such as `checked` or `disabled`.
+fn flag(name: Str) Attr {
+  Attr{name: name}
+}
+
+/// A boolean attribute present only when `on` is true.
+fn flag_if(name: Str, on: Bool) Attr {
+  if on { flag(name) } else { none() }
+}
+
+fn id(value: Str) Attr { attr("id", value) }
+fn class(value: Str) Attr { attr("class", value) }
+fn href(value: Str) Attr { attr("href", value) }
+fn src(value: Str) Attr { attr("src", value) }
+fn rel(value: Str) Attr { attr("rel", value) }
+fn name(value: Str) Attr { attr("name", value) }
+fn value(value: Str) Attr { attr("value", value) }
+fn input_type(value: Str) Attr { attr("type", value) }
+fn placeholder(value: Str) Attr { attr("placeholder", value) }
+fn aria(name: Str, value: Str) Attr { attr("aria-{name}", value) }
+
+// Elements
+
+fn div(attrs: [Attr], children: [Html]) Html { el("div", attrs, children) }
+fn span(attrs: [Attr], children: [Html]) Html { el("span", attrs, children) }
+fn p(attrs: [Attr], children: [Html]) Html { el("p", attrs, children) }
+fn a(attrs: [Attr], children: [Html]) Html { el("a", attrs, children) }
+fn em(attrs: [Attr], children: [Html]) Html { el("em", attrs, children) }
+fn strong(attrs: [Attr], children: [Html]) Html { el("strong", attrs, children) }
+fn small(attrs: [Attr], children: [Html]) Html { el("small", attrs, children) }
+fn h1(attrs: [Attr], children: [Html]) Html { el("h1", attrs, children) }
+fn h2(attrs: [Attr], children: [Html]) Html { el("h2", attrs, children) }
+fn h3(attrs: [Attr], children: [Html]) Html { el("h3", attrs, children) }
+fn ul(attrs: [Attr], children: [Html]) Html { el("ul", attrs, children) }
+fn ol(attrs: [Attr], children: [Html]) Html { el("ol", attrs, children) }
+fn li(attrs: [Attr], children: [Html]) Html { el("li", attrs, children) }
+fn header(attrs: [Attr], children: [Html]) Html { el("header", attrs, children) }
+fn footer(attrs: [Attr], children: [Html]) Html { el("footer", attrs, children) }
+fn nav(attrs: [Attr], children: [Html]) Html { el("nav", attrs, children) }
+fn section(attrs: [Attr], children: [Html]) Html { el("section", attrs, children) }
+fn article(attrs: [Attr], children: [Html]) Html { el("article", attrs, children) }
+fn main_(attrs: [Attr], children: [Html]) Html { el("main", attrs, children) }
+fn form(attrs: [Attr], children: [Html]) Html { el("form", attrs, children) }
+fn label(attrs: [Attr], children: [Html]) Html { el("label", attrs, children) }
+fn button(attrs: [Attr], children: [Html]) Html { el("button", attrs, children) }
+fn select_(attrs: [Attr], children: [Html]) Html { el("select", attrs, children) }
+fn option(attrs: [Attr], children: [Html]) Html { el("option", attrs, children) }
+fn textarea(attrs: [Attr], children: [Html]) Html { el("textarea", attrs, children) }
+fn script(attrs: [Attr], children: [Html]) Html { el("script", attrs, children) }
+fn input(attrs: [Attr]) Html { void_el("input", attrs) }
+fn link(attrs: [Attr]) Html { void_el("link", attrs) }
+fn meta(attrs: [Attr]) Html { void_el("meta", attrs) }
+fn br() Html { void_el("br", []) }
+fn hr() Html { void_el("hr", []) }
+
+/// Link a stylesheet.
+fn stylesheet(url: Str) Html {
+  link([rel("stylesheet"), href(url)])
+}
