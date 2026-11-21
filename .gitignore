@@ -1,0 +1,4 @@
+/bin/
+ard-out/
+examples/*/gen/
+examples/*/.still-entry.ard

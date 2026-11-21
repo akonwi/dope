@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>still · todos</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <h1>todos</h1>
+    <p class="sub">Ard backend · generated typed client · one binary</p>
+    <form id="add">
+      <input name="title" placeholder="What needs doing?" autocomplete="off">
+      <select name="priority">
+        <option value="low">low</option>
+        <option value="normal" selected>normal</option>
+        <option value="high">high</option>
+      </select>
+      <button>Add</button>
+    </form>
+    <p id="error" role="alert"></p>
+    <input id="search" type="search" placeholder="Search">
+    <ul id="list"></ul>
+    <footer id="stats"></footer>
+  </main>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

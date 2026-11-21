@@ -1,0 +1,76 @@
+use ard/embed
+use dram
+use go:encoding/json
+use go:mime
+use go:path
+use go:strings
+
+/// Serve files from an embedded filesystem for every request that no route
+/// matched. `/` and directory paths resolve to their `index.html`.
+fn serve_static(app: &mut dram::App, files: embed::FS) {
+  app.not_found(fn(request: dram::Request, response: &mut dram::Response) {
+    if request.method == "GET" or request.method == "HEAD" {
+      match resolve_static(files, request.path) {
+        ok(file) => response.data(200, file.content_type, file.body),
+        err => response.text(404, "Not Found"),
+      }
+    } else {
+      response.text(404, "Not Found")
+    }
+  })
+}
+
+private struct StaticFile {
+  content_type: Str,
+  body: [Byte],
+}
+
+private fn resolve_static(files: embed::FS, request_path: Str) StaticFile!Str {
+  mut name = strings::TrimPrefix(path::Clean("/" + request_path), "/")
+  if name == "" {
+    name = "."
+  }
+  let info = try files.stat(name) -> _ { Result::err("missing") }
+  if info.is_dir {
+    name = path::Join(name, "index.html")
+  }
+  let body = try files.read_file(name) -> _ { Result::err("missing") }
+  mut content_type = mime::TypeByExtension(path::Ext(name))
+  if content_type == "" {
+    content_type = "application/octet-stream"
+  }
+  Result::ok(StaticFile{content_type: content_type, body: body})
+}
+
+/// Serve one embedded file at a fixed path.
+fn serve_file(app: &mut dram::App, route: Str, files: embed::FS, name: Str, content_type: Str) {
+  app.get(route, fn(request: dram::Request, response: &mut dram::Response) {
+    match files.read_file(name) {
+      ok(body) => response.data(200, content_type, body),
+      err => response.text(404, "Not Found"),
+    }
+  })
+}
+
+/// Decode an RPC request body. An empty body decodes as `{}`.
+fn decode_args(request: dram::Request, target: Any) Void!Str {
+  mut body = request.body
+  if body.size() == 0 {
+    body = "{{}}".bytes()
+  }
+  match json::Unmarshal(body, target) {
+    ok => Result::ok(()),
+    err(error) => Result::err(error.error()),
+  }
+}
+
+/// Reject a malformed RPC call. Clients surface this as a thrown error, not
+/// as a typed `err` value.
+fn bad_request(response: &mut dram::Response, message: Str) {
+  response.json(400, ["error": message])
+}
+
+/// Reply to a procedure that produced no value.
+fn reply_void(response: &mut dram::Response) {
+  response.json(200, ["ok": Maybe::new<Int>()])
+}
