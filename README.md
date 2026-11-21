@@ -96,7 +96,8 @@ throws `RpcError`; domain errors are values in `err`.
 Browser test (Playwright + Chromium), with the server running:
 
 ```sh
-bun examples/todos/e2e/browser.mjs
+# needs playwright resolvable, e.g. from a dir where `bun add playwright` ran
+bun --cwd /path/with/playwright ~/code/still/examples/todos/e2e/browser.mjs
 ```
 
 Type-check the frontend against the generated types (`examples/todos/tsconfig.json`
