@@ -8,6 +8,12 @@ page.on("pageerror", (e) => errors.push(String(e)));
 const items = () => page.locator("#list li span").allTextContents();
 const check = (label, ok) => { console.log((ok ? "PASS " : "FAIL ") + label); if (!ok) process.exitCode = 1; };
 
+// Start from an empty store, via the RPC API.
+const rpc = (route, args = {}) =>
+  fetch(`${R}/_rpc/${route}`, { method: "POST", body: JSON.stringify(args) }).then((r) => r.json());
+for (const todo of (await rpc("todos.list")).ok) await rpc("todos.remove", { id: todo.id });
+const row = (title) => page.locator("#list li", { hasText: title });
+
 // --- Datastar page ---
 await page.goto(R + "/");
 await page.fill("#add input", "Write <the> ADR");
@@ -29,8 +35,8 @@ await page.click("#add button");
 await page.waitForFunction(() => document.querySelector("#error").textContent !== "");
 check("validation error shown", (await page.textContent("#error")) === "title: title is required");
 
-await page.check("#todo-1 input[type=checkbox]");
-await page.waitForFunction(() => document.querySelector("#todo-1").classList.contains("done"));
+await row("Write <the> ADR").locator("input[type=checkbox]").check();
+await page.waitForFunction(() => document.querySelector("#list li.done") !== null);
 check("toggle marks done", (await page.textContent("#stats")) === "1 open of 2");
 check("toggle clears stale error", (await page.textContent("#error")) === "");
 
@@ -40,7 +46,7 @@ check("debounced search filters", (await items()).join() === "Ship the spike");
 await page.fill("#search", "");
 await page.waitForFunction(() => document.querySelectorAll("#list li").length === 2);
 
-await page.click("#todo-2 button");
+await row("Ship the spike").locator("button").click();
 await page.waitForFunction(() => document.querySelectorAll("#list li").length === 1);
 check("delete removes", (await items()).join() === "Write <the> ADR");
 await page.screenshot({ path: "e2e/datastar.png" });

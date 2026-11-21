@@ -84,21 +84,47 @@ Arguments are sent by name: `todos.toggle({ id: 3 })`. Parameters typed
 calls (bad JSON, wrong types, missing arguments) return 400 and the client
 throws `RpcError`; domain errors are values in `err`.
 
-## Try it
+## Commands
 
 ```sh
 (cd cmd/still && go build -o ../../bin/still .)
-./bin/still gen examples/todos
-(cd examples/todos && ard build main.ard --out ../../bin/todos)
-./bin/todos   # http://localhost:8091 (Datastar), /spa/ (typed RPC client)
+
+./bin/still dev examples/todos --port 8091     # develop: http://localhost:8091
+./bin/still build examples/todos --out bin/todos   # ship: one binary
+./bin/still gen examples/todos                 # just regenerate the RPC layer
 ```
 
-Browser test (Playwright + Chromium), with the server running:
+The app's entry point is `main.ard`; it should listen on
+`still::port(fallback)` (reads `$PORT`).
+
+`still dev` runs a proxy on `--port` (default 3000) in front of the app:
+
+- `.ard`, `ard.toml`, Go FFI, or embedded-file changes (paths found in
+  `embed::` calls) regenerate, rebuild, and swap the process. The old process
+  serves during the build and requests are held during the swap, so the
+  browser never sees a refused connection. Path dependencies in `ard.toml`
+  (e.g. still and dram themselves) are watched too.
+- `public/` changes only reload the browser: under `still dev` the app reads
+  `serve_static`'s directory from disk (`STILL_DEV_ROOT`).
+- An injected script reloads full pages after each build (Datastar patches
+  are left alone). Build failures, including rpc type errors, are shown in
+  the browser until fixed.
+
+Measured on the example: Ard edit → reloaded page ~0.9s; CSS edit ~0.3s.
+
+The example serves the Datastar version at `/` and the typed-RPC version at
+`/spa/`.
+
+Browser tests (Playwright + Chromium), with the app on :8091:
 
 ```sh
 # needs playwright resolvable, e.g. from a dir where `bun add playwright` ran
-bun --cwd /path/with/playwright ~/code/still/examples/todos/e2e/browser.mjs
+bun --cwd /path/with/playwright ~/code/still/examples/todos/e2e/browser.mjs  # app behavior
+bun --cwd /path/with/playwright ~/code/still/examples/todos/e2e/dev.mjs      # still dev loop
 ```
+
+`dev.mjs` edits `pages.ard` and `public/style.css` (restoring them) and
+expects `still dev` to be running.
 
 Type-check the frontend against the generated types (`examples/todos/tsconfig.json`
 maps `/_still/rpc.js` to `gen/client/rpc.d.ts`):
@@ -129,8 +155,6 @@ cd examples/todos && tsc -p .
 
 ## Not built yet
 
-- `still build` / `still dev` (gen → build in one step; dev mode serving from
-  disk, rebuild on change).
 - Long-lived SSE streams that push updates to every open tab (needs a small
   broadcast primitive).
 - Static prerendering of pages at build time.

@@ -3,15 +3,42 @@ use dram
 use still/html
 use go:encoding/json
 use go:mime
+use go:os
 use go:path
+use go:strconv
 use go:strings
 
-/// Serve files from an embedded filesystem for every request that no route
-/// matched. `/` and directory paths resolve to their `index.html`.
-fn serve_static(app: &mut dram::App, files: embed::FS) {
+/// The port to listen on: `$PORT` when set, otherwise `fallback`.
+/// `still dev` uses this to run the app behind its reload proxy.
+fn port(fallback: Int) Int {
+  match strconv::Atoi(os::Getenv("PORT")) {
+    ok(value) => value,
+    err => fallback,
+  }
+}
+
+/// The app's source directory when running under `still dev`.
+fn dev_root() Str? {
+  let root = os::Getenv("STILL_DEV_ROOT")
+  if root == "" { Maybe::new() } else { Maybe::new(root) }
+}
+
+/// Serve files for every request that no route matched. `/` and directory
+/// paths resolve to their `index.html`.
+///
+/// `files` is the embedded copy of the package directory `dir`, e.g.
+/// `embed::fs(["public"]).sub("public")` with `dir: "public"`. Under
+/// `still dev` files are read from `dir` on disk instead, so edits show up
+/// without a rebuild.
+fn serve_static(app: &mut dram::App, files: embed::FS, dir: Str) {
+  let disk_dir = dev_root().map(fn(root) { path::Join(root, dir) })
   app.not_found(fn(request: dram::Request, response: &mut dram::Response) {
     if request.method == "GET" or request.method == "HEAD" {
-      match resolve_static(files, request.path) {
+      let found = match disk_dir {
+        root => resolve_disk(root, request.path),
+        _ => resolve_static(files, request.path),
+      }
+      match found {
         ok(file) => response.data(200, file.content_type, file.body),
         err => response.text(404, "Not Found"),
       }
@@ -19,6 +46,21 @@ fn serve_static(app: &mut dram::App, files: embed::FS) {
       response.text(404, "Not Found")
     }
   })
+}
+
+private fn resolve_disk(root: Str, request_path: Str) StaticFile!Str {
+  mut name = path::Join(root, path::Clean("/" + request_path))
+  let info = try os::Stat(name) -> _ { Result::err("missing") }
+  if info.IsDir() {
+    name = path::Join(name, "index.html")
+  }
+  let body = try os::ReadFile(name) -> _ { Result::err("missing") }
+  Result::ok(StaticFile{content_type: content_type_for(name), body: body})
+}
+
+private fn content_type_for(name: Str) Str {
+  let found = mime::TypeByExtension(path::Ext(name))
+  if found == "" { "application/octet-stream" } else { found }
 }
 
 private struct StaticFile {
@@ -36,11 +78,7 @@ private fn resolve_static(files: embed::FS, request_path: Str) StaticFile!Str {
     name = path::Join(name, "index.html")
   }
   let body = try files.read_file(name) -> _ { Result::err("missing") }
-  mut content_type = mime::TypeByExtension(path::Ext(name))
-  if content_type == "" {
-    content_type = "application/octet-stream"
-  }
-  Result::ok(StaticFile{content_type: content_type, body: body})
+  Result::ok(StaticFile{content_type: content_type_for(name), body: body})
 }
 
 /// Serve one embedded file at a fixed path.

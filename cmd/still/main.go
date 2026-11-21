@@ -1,6 +1,8 @@
-// Command still generates the typed RPC layer for an Ard web app.
+// Command still builds and serves Ard web apps.
 //
-//	still gen [app-dir]
+//	still gen   [app-dir]                 generate the typed RPC layer
+//	still build [app-dir] [--out FILE] [-- ARD-BUILD-FLAGS...]
+//	still dev   [app-dir] [--port N]      rebuild, restart, and live-reload on change
 //
 // Every public function in the app's rpc/*.ard modules becomes a POST
 // endpoint at /_rpc/<module>.<function>. Generation writes:
@@ -8,16 +10,26 @@
 //	gen/rpc.ard          Ard glue: decoding, dispatch, and client serving
 //	gen/client/rpc.js    browser ES module client
 //	gen/client/rpc.d.ts  its TypeScript types
+//
+// The app's entry point is main.ard in the app directory.
 package main
 
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 
 	"github.com/akonwi/ard/diagnostics"
 )
+
+const usage = `usage:
+  still gen   [app-dir]
+  still build [app-dir] [--out FILE] [-- ARD-BUILD-FLAGS...]
+  still dev   [app-dir] [--port N]`
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -28,37 +40,109 @@ func main() {
 	}
 }
 
+type options struct {
+	dir   string
+	out   string
+	port  int
+	extra []string
+}
+
+func parseOptions(args []string) (options, error) {
+	opts := options{dir: ".", port: 3000}
+	positional := 0
+	for i := 0; i < len(args); i++ {
+		switch arg := args[i]; {
+		case arg == "--":
+			opts.extra = args[i+1:]
+			return opts, nil
+		case arg == "--out" || arg == "--port":
+			if i+1 >= len(args) {
+				return opts, fmt.Errorf("%s needs a value", arg)
+			}
+			i++
+			if arg == "--out" {
+				opts.out = args[i]
+			} else {
+				port, err := strconv.Atoi(args[i])
+				if err != nil {
+					return opts, fmt.Errorf("--port: %w", err)
+				}
+				opts.port = port
+			}
+		case positional == 0 && len(arg) > 0 && arg[0] != '-':
+			opts.dir = arg
+			positional++
+		default:
+			return opts, fmt.Errorf("unexpected argument %q\n%s", arg, usage)
+		}
+	}
+	return opts, nil
+}
+
 func run(args []string) error {
-	if len(args) == 0 || args[0] != "gen" {
-		return errors.New("usage: still gen [app-dir]")
+	if len(args) == 0 {
+		return errors.New(usage)
 	}
-	dir := "."
-	if len(args) > 1 {
-		dir = args[1]
-	}
-	a, err := findApp(dir)
+	opts, err := parseOptions(args[1:])
 	if err != nil {
 		return err
 	}
+	a, err := findApp(opts.dir)
+	if err != nil {
+		return err
+	}
+	switch args[0] {
+	case "gen":
+		if len(a.RPCModules) == 0 {
+			return fmt.Errorf("no rpc modules found in %s", filepath.Join(a.Dir, "rpc"))
+		}
+		count, err := generate(a, os.Stderr)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("still: %d procedures from %d modules -> gen/\n", count, len(a.RPCModules))
+		return nil
+	case "build":
+		out := opts.out
+		if out == "" {
+			out = a.Package
+		}
+		out, err := filepath.Abs(out)
+		if err != nil {
+			return err
+		}
+		if err := build(a, out, opts.extra, os.Stderr); err != nil {
+			return err
+		}
+		fmt.Printf("still: built %s\n", out)
+		return nil
+	case "dev":
+		return dev(a, opts.port)
+	}
+	return errors.New(usage)
+}
+
+// generate writes the RPC layer when the app has rpc modules. It returns the
+// number of procedures.
+func generate(a *app, diag io.Writer) (int, error) {
 	if len(a.RPCModules) == 0 {
-		return fmt.Errorf("no rpc modules found in %s", filepath.Join(a.Dir, "rpc"))
+		return 0, nil
 	}
-	prog, modules, err := loadRPC(a)
+	prog, modules, err := loadRPC(a, diag)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	m, err := buildModel(a, prog, modules)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	js, dts, err := generateClient(m)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	glue := generateArd(a, m)
-
 	if err := os.MkdirAll(filepath.Join(a.Dir, "gen", "client"), 0o755); err != nil {
-		return err
+		return 0, err
 	}
 	files := map[string]string{
 		filepath.Join(a.Dir, "gen", "rpc.ard"):            glue,
@@ -66,10 +150,37 @@ func run(args []string) error {
 		filepath.Join(a.Dir, "gen", "client", "rpc.d.ts"): dts,
 	}
 	for path, content := range files {
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			return err
+		if err := writeIfChanged(path, content); err != nil {
+			return 0, err
 		}
 	}
-	fmt.Printf("still: %d procedures from %d modules -> gen/\n", len(m.Procs), len(a.RPCModules))
+	return len(m.Procs), nil
+}
+
+// writeIfChanged avoids touching generated files whose content is current,
+// so file watchers and build caches see no spurious change.
+func writeIfChanged(path, content string) error {
+	if existing, err := os.ReadFile(path); err == nil && string(existing) == content {
+		return nil
+	}
+	return os.WriteFile(path, []byte(content), 0o644)
+}
+
+// build generates the RPC layer and compiles main.ard into one binary.
+func build(a *app, out string, extra []string, diag io.Writer) error {
+	if _, err := generate(a, diag); err != nil {
+		return err
+	}
+	ard := os.Getenv("STILL_ARD")
+	if ard == "" {
+		ard = "ard"
+	}
+	cmd := exec.Command(ard, append([]string{"build", "main.ard", "--out", out}, extra...)...)
+	cmd.Dir = a.Dir
+	cmd.Stdout = diag
+	cmd.Stderr = diag
+	if err := cmd.Run(); err != nil {
+		return diagnostics.AlreadyReported(fmt.Errorf("ard build: %w", err))
+	}
 	return nil
 }

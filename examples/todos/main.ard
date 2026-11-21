@@ -10,6 +10,6 @@ fn main() {
   let app = &mut dram::App::new()
   pages::register(app)
   rpc::register(app)
-  still::serve_static(app, public)
-  app.listen(port: 8091).expect("Failed to start server")
+  still::serve_static(app, public, "public")
+  app.listen(port: still::port(8091)).expect("Failed to start server")
 }

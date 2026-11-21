@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -58,7 +59,7 @@ func findApp(dir string) (*app, error) {
 
 // loadRPC type-checks every rpc module through a synthetic entry program and
 // lowers them to AIR, the compiler's typed, backend-neutral representation.
-func loadRPC(a *app) (*air.Program, map[string]checker.Module, error) {
+func loadRPC(a *app, diag io.Writer) (*air.Program, map[string]checker.Module, error) {
 	var src strings.Builder
 	for i, path := range a.RPCModules {
 		fmt.Fprintf(&src, "use %s as still_rpc_%d\n", path, i)
@@ -68,7 +69,7 @@ func loadRPC(a *app) (*air.Program, map[string]checker.Module, error) {
 	entryPath := filepath.Join(a.Dir, ".still-entry.ard")
 	parsed := parse.Parse([]byte(src.String()), entryPath)
 	if len(parsed.Errors) > 0 {
-		_ = diagnostics.RenderParseErrors(os.Stderr, entryPath, parsed.Errors)
+		_ = diagnostics.RenderParseErrors(diag, entryPath, parsed.Errors)
 		return nil, nil, fmt.Errorf("internal: synthetic entry did not parse")
 	}
 
@@ -88,7 +89,7 @@ func loadRPC(a *app) (*air.Program, map[string]checker.Module, error) {
 	c.Check()
 	if c.HasErrors() {
 		cwd, _ := os.Getwd()
-		_ = diagnostics.RenderRelative(os.Stderr, c.Diagnostics(), project.RootPath, cwd)
+		_ = diagnostics.RenderRelative(diag, c.Diagnostics(), project.RootPath, cwd)
 		return nil, nil, diagnostics.AlreadyReported(fmt.Errorf("type errors"))
 	}
 
