@@ -132,6 +132,7 @@ fn show(expression: Str) html::Attr { html::attr("data-show", expression) }
 fn class(name: Str, expression: Str) html::Attr { html::attr("data-class:{name}", expression) }
 fn attr(name: Str, expression: Str) html::Attr { html::attr("data-attr:{name}", expression) }
 fn init(expression: Str) html::Attr { html::attr("data-init", expression) }
+fn effect(expression: Str) html::Attr { html::attr("data-effect", expression) }
 fn indicator(signal: Str) html::Attr { html::flag("data-indicator:{signal}") }
 
 // Actions, for use inside attribute expressions.

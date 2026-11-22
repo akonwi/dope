@@ -1,0 +1,103 @@
+use dram
+use go:sync
+use go:time
+
+/// Shared state behind a `Hub`. Internal: use `Hub`'s methods.
+struct HubState {
+  lock: sync::Mutex,
+  subscribers: [Int: Chan<Int>],
+  next_id: Int,
+  revision: Int,
+}
+
+/// A broadcast point. `publish` wakes every subscriber; bursts of publishes
+/// coalesce into one wake-up per subscriber, and a slow subscriber never
+/// blocks the publisher. Copies of a `Hub` share the same subscribers.
+struct Hub {
+  state: &mut HubState,
+}
+
+fn Hub::new() Hub {
+  Hub{state: &mut HubState{lock: sync::Mutex{}, subscribers: [:], next_id: 1, revision: 0}}
+}
+
+/// One subscriber's view of a hub.
+struct Subscription {
+  id: Int,
+  wakeups: Chan<Int>,
+  hub: Hub,
+}
+
+impl Hub {
+  /// Notify every subscriber that something changed.
+  fn publish() {
+    let state = self.state
+    state.lock.Lock()
+    defer state.lock.Unlock()
+    state.revision =+ 1
+    let revision = state.revision
+    for id in state.subscribers.keys() {
+      let wakeups = state.subscribers.get(id).expect("subscriber")
+      // Full means a wake-up is already pending; that one covers this too.
+      select {
+        wakeups.send(revision) => (),
+        _ => (),
+      }
+    }
+  }
+
+  /// How many times `publish` has been called.
+  fn revision() Int {
+    let state = self.state
+    state.lock.Lock()
+    defer state.lock.Unlock()
+    state.revision
+  }
+
+  fn subscribe() Subscription {
+    let state = self.state
+    state.lock.Lock()
+    defer state.lock.Unlock()
+    let id = state.next_id
+    state.next_id =+ 1
+    let wakeups = Chan::new<Int>(1)
+    state.subscribers.set(id, wakeups)
+    Subscription{id: id, wakeups: wakeups, hub: self}
+  }
+
+  /// The current number of subscribers.
+  fn size() Int {
+    let state = self.state
+    state.lock.Lock()
+    defer state.lock.Unlock()
+    state.subscribers.size()
+  }
+}
+
+impl Subscription {
+  fn close() {
+    let state = self.hub.state
+    state.lock.Lock()
+    defer state.lock.Unlock()
+    state.subscribers.delete(self.id)
+  }
+}
+
+/// Keep an event stream open and call `render` once now and again after
+/// every `hub.publish()`. `render` returns false when the client is gone.
+/// The stream ends when the client disconnects; Datastar reconnects
+/// automatically.
+fn stream(request: dram::Request, response: &mut dram::Response, hub: Hub, render: fn(&mut dram::EventStream) Bool) {
+  response.sse(fn(events) {
+    let subscription = hub.subscribe()
+    defer subscription.close()
+    mut open = render(events)
+    while open {
+      open = select {
+        subscription.wakeups.recv() => render(events),
+        request.context.Done().recv() => false,
+        time::After(15 * time::Second).recv() => events.comment("keepalive"),
+      }
+    }
+  })
+}

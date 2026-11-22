@@ -3,6 +3,7 @@ use go:strconv
 use still
 use still/datastar as ds
 use still/html as h
+use still/live
 use todos/rpc/todos
 
 /// The signals the page declares. Datastar sends them with every action.
@@ -61,6 +62,15 @@ fn register(app: &mut dram::App) {
     ds::respond(response, list_and_stats(signals.query))
   })
 
+  // Every open page keeps this stream. On each change it pushes the global
+  // stats as HTML, plus a revision signal; the page's data-effect then
+  // re-fetches its own (search-filtered) list.
+  app.get("/todos/live", fn(request: dram::Request, response: &mut dram::Response) {
+    live::stream(request, response, todos::changes, fn(events) {
+      ds::patch(events, stats(todos::stats())) and ds::patch_signals(events, ["_rev": todos::changes.revision()])
+    })
+  })
+
   app.get("/search", fn(request: dram::Request, response: &mut dram::Response) {
     ds::respond(response, todo_list(todos::search(read(request).query)))
   })
@@ -93,7 +103,11 @@ private fn priority_name(priority: todos::Priority) Str {
 
 fn page() h::Html {
   h::document("still · todos", [h::stylesheet("/style.css"), ds::client()], [
-    h::main_([ds::signals("{{title: '', priority: 'normal', query: ''}}")], [
+    h::main_([
+      ds::signals("{{title: '', priority: 'normal', query: '', _rev: 0}}"),
+      ds::init(ds::get("/todos/live")),
+      ds::effect("$_rev && {ds::get("/search")}"),
+    ], [
       h::h1([], [h::text("todos")]),
       h::p([h::class("sub")], [
         h::text("Ard-rendered HTML · Datastar patches · "),

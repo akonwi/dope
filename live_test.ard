@@ -1,0 +1,54 @@
+use ard/async
+use ard/testing
+use still/live
+use go:time
+
+private fn woke(subscription: live::Subscription) Bool {
+  select {
+    subscription.wakeups.recv() => true,
+    time::After(200 * time::Millisecond).recv() => false,
+  }
+}
+
+test fn publish_wakes_every_subscriber() Void!Str {
+  let hub = live::Hub::new()
+  let a = hub.subscribe()
+  let b = hub.subscribe()
+  hub.publish()
+  try testing::assert(woke(a), "a should wake")
+  try testing::assert(woke(b), "b should wake")
+  try testing::assert(not woke(a), "no extra wake-up")
+  testing::pass()
+}
+
+test fn bursts_coalesce_without_blocking() Void!Str {
+  let hub = live::Hub::new()
+  let slow = hub.subscribe()
+  for i in 1..100 {
+    hub.publish()
+  }
+  try testing::assert(hub.revision() == 100, "revision counts publishes")
+  try testing::assert(woke(slow), "pending wake-up")
+  try testing::assert(not woke(slow), "burst coalesced into one wake-up")
+  testing::pass()
+}
+
+test fn close_unsubscribes() Void!Str {
+  let hub = live::Hub::new()
+  let sub = hub.subscribe()
+  try testing::assert(hub.size() == 1, "one subscriber")
+  sub.close()
+  try testing::assert(hub.size() == 0, "closed subscriber removed")
+  hub.publish()
+  try testing::assert(not woke(sub), "closed subscriber not woken")
+  testing::pass()
+}
+
+test fn copies_share_subscribers() Void!Str {
+  let hub = live::Hub::new()
+  let copy = hub
+  let sub = copy.subscribe()
+  async::start(fn() { hub.publish() })
+  try testing::assert(woke(sub), "publish through original wakes copy's subscriber")
+  testing::pass()
+}

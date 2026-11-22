@@ -65,6 +65,43 @@ app.post("/todos", fn(request, response) {
 - Attribute helpers: `on`, `bind`, `signals`, `text`, `show`, `class`, `attr`,
   `init`, `indicator`; action helpers `get`, `post`, `put`, `delete`.
 
+## Live updates: `still/live`
+
+A `live::Hub` is a broadcast point. `publish()` wakes every subscriber;
+bursts coalesce into one wake-up per subscriber and a slow subscriber never
+blocks the publisher. `live::stream` keeps a Datastar event stream open,
+calls `render` now and after every publish, sends keepalives, and
+unsubscribes as soon as the request context ends (tab closed).
+
+```ard
+// rpc/todos.ard: the domain publishes, whoever changed it
+let changes = live::Hub::new()
+fn remove(id: Int) { ...; changes.publish() }
+
+// pages.ard
+app.get("/todos/live", fn(request, response) {
+  live::stream(request, response, todos::changes, fn(events) {
+    ds::patch(events, stats(todos::stats())) and
+      ds::patch_signals(events, ["_rev": todos::changes.revision()])
+  })
+})
+```
+
+```ard
+// the page opens the stream, and re-fetches its own filtered list per revision
+h::main_([
+  ds::init(ds::get("/todos/live")),
+  ds::effect("$_rev && @get('/search')"),
+], ...)
+```
+
+Two patterns in one: shared views (stats) are pushed as HTML; per-tab views
+(a search-filtered list) are refreshed by a revision signal so each tab keeps
+its own state. Because the hub lives in the domain module, changes made
+through the typed RPC client (the SPA) update Datastar tabs too.
+`examples/todos/e2e/live.mjs` checks this across four browser contexts,
+including unsubscribe on tab close.
+
 ## Static sites: `still export` + `still/markdown`
 
 `still export` builds the app, runs it, and crawls it from `/` (plus every
@@ -150,6 +187,7 @@ Browser tests (Playwright + Chromium), with the app on :8091:
 ```sh
 # needs playwright resolvable, e.g. from a dir where `bun add playwright` ran
 bun --cwd /path/with/playwright ~/code/still/examples/todos/e2e/browser.mjs  # app behavior
+bun --cwd /path/with/playwright ~/code/still/examples/todos/e2e/live.mjs     # live updates across tabs
 bun --cwd /path/with/playwright ~/code/still/examples/todos/e2e/dev.mjs      # still dev loop
 ```
 
@@ -179,6 +217,8 @@ cd examples/todos && tsc -p .
 - Ard unions and `Result` values encode but don't decode, so they're rejected
   as parameters. Enums encode as integers.
 - `Str` has no ordering operators; use `strings::Compare`.
+- Ard's channels and `select` (incl. `time::After` and a Go context's
+  `Done()`) are enough for a pub/sub hub with no Go glue.
 - Third-party Go modules work from a dependency package's own `go.mod`
   (goldmark from still), with no FFI glue.
 - `if` can't initialize a `let` (it works as a function's tail); use `match`. Bytes to text is
@@ -188,8 +228,8 @@ cd examples/todos && tsc -p .
 
 ## Not built yet
 
-- Long-lived SSE streams that push updates to every open tab (needs a small
-  broadcast primitive).
+- Typed subscriptions in the RPC client (an SSE procedure kind), so SPAs get
+  live updates without Datastar.
 - Static prerendering of pages at build time.
 - Vite/SPA integration, streaming (SSE) procedures, generic struct types,
   dependency types as parameters, stricter decoding (unknown fields).
