@@ -147,9 +147,13 @@ func (s *devServer) markReady() {
 }
 
 func (s *devServer) startChild(binary string, port int) error {
+	return s.startChildEnv(binary, port, "STILL_DEV_ROOT="+s.app.Dir)
+}
+
+func (s *devServer) startChildEnv(binary string, port int, env ...string) error {
 	cmd := exec.Command(binary)
 	cmd.Dir = s.app.Dir
-	cmd.Env = append(os.Environ(), "PORT="+strconv.Itoa(port), "STILL_DEV_ROOT="+s.app.Dir)
+	cmd.Env = append(append(os.Environ(), "PORT="+strconv.Itoa(port)), env...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {

@@ -30,7 +30,9 @@ fn dev_root() Str? {
 /// `embed::fs(["public"]).sub("public")` with `dir: "public"`. Under
 /// `still dev` files are read from `dir` on disk instead, so edits show up
 /// without a rebuild.
-fn serve_static(app: &mut dram::App, files: embed::FS, dir: Str) {
+///
+/// `not_found` renders responses for paths that are neither routes nor files.
+fn serve_static(app: &mut dram::App, files: embed::FS, dir: Str, not_found: dram::Handler?) {
   let disk_dir = dev_root().map(fn(root) { path::Join(root, dir) })
   app.not_found(fn(request: dram::Request, response: &mut dram::Response) {
     if request.method == "GET" or request.method == "HEAD" {
@@ -40,12 +42,27 @@ fn serve_static(app: &mut dram::App, files: embed::FS, dir: Str) {
       }
       match found {
         ok(file) => response.data(200, file.content_type, file.body),
-        err => response.text(404, "Not Found"),
+        err => missing(request, response, not_found),
       }
     } else {
-      response.text(404, "Not Found")
+      missing(request, response, not_found)
     }
   })
+}
+
+private fn missing(request: dram::Request, response: &mut dram::Response, handler: dram::Handler?) {
+  match handler {
+    render => {
+      render(request, response)
+      response.status = 404
+    },
+    _ => response.text(404, "Not Found"),
+  }
+}
+
+/// Whether the app is running under `still export`.
+fn exporting() Bool {
+  os::Getenv("STILL_EXPORT") != ""
 }
 
 private fn resolve_disk(root: Str, request_path: Str) StaticFile!Str {

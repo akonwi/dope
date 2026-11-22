@@ -143,6 +143,7 @@ fn script(attrs: [Attr], children: [Html]) Html { el("script", attrs, children) 
 fn input(attrs: [Attr]) Html { void_el("input", attrs) }
 fn link(attrs: [Attr]) Html { void_el("link", attrs) }
 fn meta(attrs: [Attr]) Html { void_el("meta", attrs) }
+fn img(attrs: [Attr]) Html { void_el("img", attrs) }
 fn br() Html { void_el("br", []) }
 fn hr() Html { void_el("hr", []) }
 

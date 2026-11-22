@@ -1,0 +1,13 @@
+use ard/embed
+use dram
+use still
+use site/pages
+
+let public = embed::fs(["public"]).sub("public").expect("embedded public files")
+
+fn main() {
+  let app = &mut dram::App::new()
+  pages::register(app)
+  still::serve_static(app, public, "public", pages::not_found)
+  app.listen(port: still::port(8092)).expect("Failed to start server")
+}

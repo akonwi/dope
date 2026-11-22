@@ -1,0 +1,153 @@
+use dram
+use still
+use still/datastar as ds
+use still/html as h
+use still/markdown
+use site/content
+use go:encoding/json
+use go:html as gohtml
+use go:strings
+use go:time
+
+let SITE_TITLE = "still notes"
+let SITE_URL = "https://example.com"
+
+fn register(app: &mut dram::App) {
+  ds::mount(app)
+
+  app.get("/", fn(request: dram::Request, response: &mut dram::Response) {
+    still::page(response, home(content::posts()))
+  })
+
+  app.get("/about", fn(request: dram::Request, response: &mut dram::Response) {
+    still::page(response, layout("About", [], [markdown::render(content::about())]))
+  })
+
+  app.get("/posts/:slug", fn(request: dram::Request, response: &mut dram::Response) {
+    match content::find(request.param("slug").or("")) {
+      post => still::page(response, post_page(post)),
+      _ => {
+        not_found(request, response)
+        response.status = 404
+      },
+    }
+  })
+
+  app.get("/tags/:tag", fn(request: dram::Request, response: &mut dram::Response) {
+    let tag = request.param("tag").or("")
+    still::page(response, layout("Tagged “{tag}”", [], [
+      h::h1([], [h::text("Tagged “{tag}”")]),
+      post_list(content::tagged(tag), false),
+    ]))
+  })
+
+  app.get("/feed.xml", fn(request: dram::Request, response: &mut dram::Response) {
+    response.data(200, "application/rss+xml; charset=utf-8", feed(content::posts()).bytes())
+  })
+}
+
+fn not_found(request: dram::Request, response: &mut dram::Response) {
+  still::page(response, layout("Not found", [], [
+    h::h1([], [h::text("Not found")]),
+    h::p([], [h::text("Nothing lives at {request.path}. "), h::a([h::href("/")], [h::text("Go home")])]),
+  ]))
+}
+
+// Components
+
+fn layout(title: Str, head: [h::Html], body: [h::Html]) h::Html {
+  let full_title = match title == SITE_TITLE {
+    true => title,
+    false => "{title} · {SITE_TITLE}",
+  }
+  let head_nodes = &mut List::new<h::Html>()
+  head_nodes.push(h::stylesheet("/style.css"))
+  head_nodes.push(h::link([h::rel("icon"), h::href("/favicon.svg")]))
+  head_nodes.push(h::link([h::rel("alternate"), h::attr("type", "application/rss+xml"), h::href("/feed.xml")]))
+  for node in head {
+    head_nodes.push(node)
+  }
+  h::document(full_title, head_nodes.*, [
+    h::header([], [
+      h::div([h::class("wrap")], [
+        h::a([h::class("brand"), h::href("/")], [h::img([h::src("/favicon.svg"), h::attr("alt", "")]), h::text(SITE_TITLE)]),
+        h::a([h::href("/about")], [h::text("About")]),
+        h::a([h::href("/feed.xml")], [h::text("RSS")]),
+      ]),
+    ]),
+    h::main_([h::class("wrap")], body),
+    h::footer([], [h::div([h::class("wrap")], [h::text("Built with still: one Ard binary, or a folder of static files.")])]),
+  ])
+}
+
+fn home(posts: [content::Post]) h::Html {
+  // Datastar is used for client-side filtering only, so the page works on a
+  // static host.
+  layout(SITE_TITLE, [ds::client()], [
+    h::div([ds::signals("{{q: ''}}")], [
+      h::h1([], [h::text("Notes")]),
+      h::input([h::input_type("search"), h::placeholder("Filter posts"), h::aria("label", "Filter posts"), ds::bind("q")]),
+      post_list(posts, true),
+    ]),
+  ])
+}
+
+fn post_list(posts: [content::Post], filterable: Bool) h::Html {
+  h::ul([h::class("posts")], [h::each(posts, fn(post: content::Post) h::Html {
+    let filter = match filterable {
+      true => ds::show("$q === '' || {js_string(search_text(post))}.includes($q.toLowerCase())"),
+      false => h::none(),
+    }
+    h::li([filter], [
+      h::h2([], [h::a([h::href("/posts/{post.slug}")], [h::text(post.title)])]),
+      h::p([h::class("summary")], [h::text(post.summary)]),
+      post_meta(post),
+    ])
+  })])
+}
+
+fn post_meta(post: content::Post) h::Html {
+  h::div([h::class("meta")], [
+    h::text(post.date),
+    h::text(" · "),
+    h::span([h::class("tags")], [h::each(post.tags, fn(tag: Str) h::Html {
+      h::a([h::href("/tags/{tag}")], [h::text("#{tag}")])
+    })]),
+  ])
+}
+
+fn post_page(post: content::Post) h::Html {
+  layout(post.title, [h::meta([h::name("description"), h::attr("content", post.summary)])], [
+    h::article([], [
+      h::h1([], [h::text(post.title)]),
+      post_meta(post),
+      markdown::render(post.body),
+    ]),
+    h::p([], [h::a([h::href("/")], [h::text("← All notes")])]),
+  ])
+}
+
+private fn search_text(post: content::Post) Str {
+  strings::ToLower("{post.title} {post.summary} {strings::Join(post.tags, " ")}")
+}
+
+/// A JavaScript string literal for embedding in a Datastar expression.
+private fn js_string(value: Str) Str {
+  Str::from(json::Marshal(value).expect("strings encode"))
+}
+
+private fn rss_date(date: Str) Str {
+  match time::Parse("2006-01-02", date) {
+    ok(parsed) => parsed.Format(time::RFC1123Z),
+    err => date,
+  }
+}
+
+fn feed(posts: [content::Post]) Str {
+  let items = &mut List::new<Str>()
+  for post in posts {
+    let link = "{SITE_URL}/posts/{post.slug}"
+    items.push("<item><title>{gohtml::EscapeString(post.title)}</title><link>{link}</link><guid>{link}</guid><pubDate>{rss_date(post.date)}</pubDate><description>{gohtml::EscapeString(post.summary)}</description></item>")
+  }
+  "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\"><channel><title>{SITE_TITLE}</title><link>{SITE_URL}</link><description>Notes built with still</description>{strings::Join(items.*, "")}</channel></rss>"
+}

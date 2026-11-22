@@ -6,7 +6,8 @@ backend on [Dram](../dram), server-rendered HTML made interactive with
 richer browser code, and the whole site embedded into one binary.
 
 The same Ard functions serve both styles: pages call `rpc/` functions
-directly, and the browser calls them through the generated client.
+directly, and the browser calls them through the generated client. Sites that
+don't need a server can be exported to plain static files.
 
 ## How it works
 
@@ -64,6 +65,34 @@ app.post("/todos", fn(request, response) {
 - Attribute helpers: `on`, `bind`, `signals`, `text`, `show`, `class`, `attr`,
   `init`, `indicator`; action helpers `get`, `post`, `put`, `delete`.
 
+## Static sites: `still export` + `still/markdown`
+
+`still export` builds the app, runs it, and crawls it from `/` (plus every
+file in `public/` and any `--route`), writing what a static host serves:
+
+```
+/                 -> index.html
+/posts/hello      -> posts/hello/index.html
+/feed.xml         -> feed.xml
+(HTML 404 page)   -> 404.html
+```
+
+Pages are the same Ard functions the binary serves, so parameterized routes
+(`/posts/:slug`, `/tags/:tag`) are exported by following links. The export
+fails on broken links and lists pages that need the server (Datastar backend
+actions, RPC client); client-only Datastar (signals, `data-show`,
+`data-bind`) works on a static host. Apps can check `still::exporting()`.
+
+`still/markdown` parses frontmatter (`markdown::parse`) and renders CommonMark
+via [goldmark](https://github.com/yuin/goldmark) (`markdown::render` →
+`html::Html`). Raw HTML in Markdown is dropped. This uses a third-party Go
+module from Ard through still's `go.mod`; apps need no Go setup.
+
+`examples/site` is a small blog: embedded Markdown posts, tag pages, RSS, a
+custom 404 (`serve_static(app, public, "public", pages::not_found)`), and a
+client-side filter. `examples/site/e2e/static.mjs` passes against both the
+binary and the exported folder served by `python3 -m http.server`.
+
 ## Ard → wire → TypeScript
 
 | Ard | JSON | TypeScript |
@@ -91,6 +120,7 @@ throws `RpcError`; domain errors are values in `err`.
 
 ./bin/still dev examples/todos --port 8091     # develop: http://localhost:8091
 ./bin/still build examples/todos --out bin/todos   # ship: one binary
+./bin/still export examples/site --out dist    # static files for any host
 ./bin/still gen examples/todos                 # just regenerate the RPC layer
 ```
 
@@ -148,6 +178,9 @@ cd examples/todos && tsc -p .
   `TypeInfo.ModulePath` instead. Draft issue: `/tmp/ardsig/issue-draft.md`.
 - Ard unions and `Result` values encode but don't decode, so they're rejected
   as parameters. Enums encode as integers.
+- `Str` has no ordering operators; use `strings::Compare`.
+- Third-party Go modules work from a dependency package's own `go.mod`
+  (goldmark from still), with no FFI glue.
 - Ard has no `if` expression and no `Str::from_bytes`; use `match` and
   `Str::from([Byte])`.
 - Argument structs give every field a `?` type, so generated code needs no zero

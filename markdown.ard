@@ -1,0 +1,67 @@
+use still/html
+use go:bytes
+use go:github.com/yuin/goldmark
+use go:strings
+
+/// A Markdown document with optional frontmatter:
+///
+///     ---
+///     title: Hello
+///     date: 2026-11-01
+///     ---
+///     # Body
+struct Document {
+  meta: [Str: Str],
+  body: Str,
+}
+
+impl Document {
+  /// A frontmatter value, or `fallback` when absent.
+  fn get(key: Str, fallback: Str) Str {
+    self.meta.get(key).or(fallback)
+  }
+}
+
+/// Split frontmatter (`key: value` lines between `---` fences) from the body.
+fn parse(source: Str) Document {
+  let text = strings::ReplaceAll(source, "\r\n", "\n")
+  let meta = &mut Map::new<Str>()
+  if strings::HasPrefix(text, "---\n") {
+    let parts = strings::SplitN(strings::TrimPrefix(text, "---\n"), "\n---\n", 2)
+    if parts.size() == 2 {
+      for line in strings::Split(parts.at(0).or(""), "\n") {
+        let pair = strings::SplitN(line, ":", 2)
+        if pair.size() == 2 {
+          let key = strings::TrimSpace(pair.at(0).or(""))
+          let value = strings::Trim(strings::TrimSpace(pair.at(1).or("")), "\"'")
+          if key != "" {
+            meta.set(key, value)
+          }
+        }
+      }
+      Document{meta: meta.*, body: parts.at(1).or("")}
+    } else {
+      Document{meta: meta.*, body: text}
+    }
+  } else {
+    Document{meta: meta.*, body: text}
+  }
+}
+
+/// Render CommonMark to HTML. Raw HTML in the source is omitted, so
+/// untrusted Markdown cannot inject markup.
+fn to_html(markdown: Str) Str!Str {
+  let out = &mut bytes::Buffer{}
+  match goldmark::Convert(markdown.bytes(), out) {
+    ok => Result::ok(out.String()),
+    err(error) => Result::err(error.error()),
+  }
+}
+
+/// Render Markdown as an `html::Html` node.
+fn render(markdown: Str) html::Html {
+  match to_html(markdown) {
+    ok(markup) => html::raw(markup),
+    err(message) => html::p([html::class("markdown-error")], [html::text(message)]),
+  }
+}

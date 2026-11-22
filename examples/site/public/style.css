@@ -1,0 +1,22 @@
+:root { color-scheme: light dark; --accent: #c2410c; font: 17px/1.65 ui-serif, Georgia, serif; }
+body { margin: 0; background: Canvas; color: CanvasText; }
+.wrap { width: min(40rem, 90vw); margin: 0 auto; }
+header { border-bottom: 1px solid color-mix(in srgb, CanvasText 12%, transparent); }
+header .wrap { display: flex; align-items: center; gap: 1.25rem; padding: 1rem 0; font-family: ui-sans-serif, system-ui; font-size: .95rem; }
+header .brand { font-weight: 700; margin-right: auto; display: flex; align-items: center; gap: .5rem; }
+header img { width: 1.4rem; height: 1.4rem; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+main { padding: 2rem 0 4rem; }
+h1 { font-size: 2.1rem; line-height: 1.2; margin: 0 0 .5rem; letter-spacing: -0.01em; }
+.meta, .summary, footer { font-family: ui-sans-serif, system-ui; }
+.meta { opacity: .65; font-size: .85rem; }
+.tags a { font-size: .8rem; margin-right: .5rem; }
+.posts { list-style: none; padding: 0; }
+.posts li { padding: 1rem 0; border-bottom: 1px solid color-mix(in srgb, CanvasText 8%, transparent); }
+.posts h2 { margin: 0; font-size: 1.25rem; }
+.summary { margin: .25rem 0; opacity: .8; font-size: .95rem; }
+input[type=search] { width: 100%; box-sizing: border-box; font: 1rem ui-sans-serif, system-ui; padding: .6rem .8rem; border-radius: .5rem; border: 1px solid color-mix(in srgb, CanvasText 20%, transparent); background: Canvas; color: CanvasText; }
+pre { background: color-mix(in srgb, CanvasText 6%, transparent); padding: 1rem; border-radius: .5rem; overflow-x: auto; font-size: .85rem; }
+blockquote { margin: 1rem 0; padding-left: 1rem; border-left: 3px solid var(--accent); opacity: .8; }
+footer { opacity: .6; font-size: .85rem; padding: 2rem 0; border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent); }

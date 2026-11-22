@@ -3,6 +3,7 @@
 //	still gen   [app-dir]                 generate the typed RPC layer
 //	still build [app-dir] [--out FILE] [-- ARD-BUILD-FLAGS...]
 //	still dev   [app-dir] [--port N]      rebuild, restart, and live-reload on change
+//	still export [app-dir] [--out DIR] [--route PATH]...  render to static files
 //
 // Every public function in the app's rpc/*.ard modules becomes a POST
 // endpoint at /_rpc/<module>.<function>. Generation writes:
@@ -29,7 +30,8 @@ import (
 const usage = `usage:
   still gen   [app-dir]
   still build [app-dir] [--out FILE] [-- ARD-BUILD-FLAGS...]
-  still dev   [app-dir] [--port N]`
+  still dev   [app-dir] [--port N]
+  still export [app-dir] [--out DIR] [--route PATH]...`
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -41,10 +43,11 @@ func main() {
 }
 
 type options struct {
-	dir   string
-	out   string
-	port  int
-	extra []string
+	dir    string
+	out    string
+	port   int
+	routes []string
+	extra  []string
 }
 
 func parseOptions(args []string) (options, error) {
@@ -55,13 +58,15 @@ func parseOptions(args []string) (options, error) {
 		case arg == "--":
 			opts.extra = args[i+1:]
 			return opts, nil
-		case arg == "--out" || arg == "--port":
+		case arg == "--out" || arg == "--port" || arg == "--route":
 			if i+1 >= len(args) {
 				return opts, fmt.Errorf("%s needs a value", arg)
 			}
 			i++
 			if arg == "--out" {
 				opts.out = args[i]
+			} else if arg == "--route" {
+				opts.routes = append(opts.routes, args[i])
 			} else {
 				port, err := strconv.Atoi(args[i])
 				if err != nil {
@@ -118,6 +123,16 @@ func run(args []string) error {
 		return nil
 	case "dev":
 		return dev(a, opts.port)
+	case "export":
+		out := opts.out
+		if out == "" {
+			out = "dist"
+		}
+		out, err := filepath.Abs(out)
+		if err != nil {
+			return err
+		}
+		return export(a, out, opts.routes)
 	}
 	return errors.New(usage)
 }

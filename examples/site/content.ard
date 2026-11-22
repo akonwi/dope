@@ -1,0 +1,73 @@
+use ard/embed
+use still/markdown
+use go:strings
+
+let posts_dir = embed::fs(["posts"])
+let about_source = embed::text("content/about.md")
+
+struct Post {
+  slug: Str,
+  title: Str,
+  date: Str,
+  summary: Str,
+  tags: [Str],
+  body: Str,
+}
+
+/// Every post, newest first.
+fn posts() [Post] {
+  let found = &mut List::new<Post>()
+  for entry in posts_dir.read_dir("posts").expect("embedded posts") {
+    if not entry.is_dir and strings::HasSuffix(entry.name, ".md") {
+      let doc = markdown::parse(posts_dir.read_text("posts/{entry.name}").expect("embedded post"))
+      let slug = strings::TrimSuffix(entry.name, ".md")
+      found.push(Post{
+        slug: slug,
+        title: doc.get("title", slug),
+        date: doc.get("date", ""),
+        summary: doc.get("summary", ""),
+        tags: split_tags(doc.get("tags", "")),
+        body: doc.body,
+      })
+    }
+  }
+  found.sort(fn(a: Post, b: Post) Bool { strings::Compare(a.date, b.date) > 0 })
+  found.*
+}
+
+fn find(slug: Str) Post? {
+  mut found: Post? = Maybe::new()
+  for post in posts() {
+    if post.slug == slug {
+      found = Maybe::new(post)
+    }
+  }
+  found
+}
+
+fn tagged(tag: Str) [Post] {
+  let matches = &mut List::new<Post>()
+  for post in posts() {
+    for candidate in post.tags {
+      if candidate == tag {
+        matches.push(post)
+      }
+    }
+  }
+  matches.*
+}
+
+fn about() Str {
+  about_source
+}
+
+private fn split_tags(raw: Str) [Str] {
+  let tags = &mut List::new<Str>()
+  for part in strings::Split(raw, ",") {
+    let tag = strings::TrimSpace(part)
+    if tag != "" {
+      tags.push(tag)
+    }
+  }
+  tags.*
+}
