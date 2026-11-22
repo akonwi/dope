@@ -181,7 +181,7 @@ cd examples/todos && tsc -p .
 - `Str` has no ordering operators; use `strings::Compare`.
 - Third-party Go modules work from a dependency package's own `go.mod`
   (goldmark from still), with no FFI glue.
-- Ard has no `if` expression and no `Str::from_bytes`; use `match` and
+- `if` can't initialize a `let` (it works as a function's tail); use `match`. Bytes to text is
   `Str::from([Byte])`.
 - Argument structs give every field a `?` type, so generated code needs no zero
   values and missing arguments are detected after decoding.
