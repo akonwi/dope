@@ -15,7 +15,12 @@ type procedure struct {
 	Name   string
 	Params []param
 	Return air.TypeID
+	// Watch is T when the procedure returns live::Watch<T>: a subscription
+	// rather than a one-shot call. NoType otherwise.
+	Watch air.TypeID
 }
+
+func (p procedure) IsWatch() bool { return p.Watch != air.NoType }
 
 type paramKind int
 
@@ -85,7 +90,12 @@ func buildModel(a *app, prog *air.Program, modules map[string]checker.Module) (*
 					}
 					proc.Params = append(proc.Params, prm)
 				}
-				if err := m.checkReturn(fn.Signature.Return); err != nil {
+				if elem, ok := m.watchElem(fn.Signature.Return); ok {
+					proc.Watch = elem
+					if err := m.checkWire(elem, false); err != nil {
+						problems = append(problems, fmt.Sprintf("%s: watched type: %v", where, err))
+					}
+				} else if err := m.checkReturn(fn.Signature.Return); err != nil {
 					problems = append(problems, fmt.Sprintf("%s: return type: %v", where, err))
 				}
 				m.Procs = append(m.Procs, proc)
@@ -115,6 +125,26 @@ func (m *model) injectedKind(id air.TypeID) paramKind {
 // Dependency modules are lowered under an internal "_pkg_<hash>/" prefix.
 func isDramModule(path string) bool {
 	return path == "dram" || strings.HasPrefix(path, "_pkg_") && strings.HasSuffix(path, "/dram")
+}
+
+// still/live, as the root package or lowered as a dependency.
+func isLiveModule(path string) bool {
+	return path == "still/live" || strings.HasPrefix(path, "_pkg_") && strings.HasSuffix(path, "/live")
+}
+
+// watchElem reports T when id is still's live::Watch<T>.
+func (m *model) watchElem(id air.TypeID) (air.TypeID, bool) {
+	if m.isVoid(id) {
+		return air.NoType, false
+	}
+	t := m.T(id)
+	if t.Kind != air.TypeStruct || t.Generic == air.NoType || len(t.GenericArgs) != 1 || !isLiveModule(t.ModulePath) {
+		return air.NoType, false
+	}
+	if m.T(t.Generic).Name != "Watch" {
+		return air.NoType, false
+	}
+	return t.GenericArgs[0], true
 }
 
 func isDependencyModule(path string) bool { return strings.HasPrefix(path, "_pkg_") }
@@ -199,7 +229,7 @@ func (m *model) checkWireSeen(id air.TypeID, input bool, seen map[air.TypeID]boo
 	case air.TypeAny:
 		return nil
 	default:
-		return fmt.Errorf("type %q (kind %d) cannot cross the wire", t.Name, t.Kind)
+		return fmt.Errorf("type %q cannot be sent as JSON", t.Name)
 	}
 }
 
@@ -243,7 +273,11 @@ func (m *model) namedTypes() []air.TypeID {
 		for _, prm := range p.WireParams() {
 			visit(prm.Type)
 		}
-		visit(p.Return)
+		if p.IsWatch() {
+			visit(p.Watch)
+		} else {
+			visit(p.Return)
+		}
 	}
 	return out
 }

@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/akonwi/ard/diagnostics"
 	toml "github.com/pelletier/go-toml/v2"
 )
 
@@ -101,12 +102,14 @@ func (s *devServer) rebuild() {
 	var output bytes.Buffer
 	err := build(s.app, binary, nil, io.MultiWriter(&output, os.Stderr))
 	if err != nil {
+		// Generator errors are returned, not written; show them too.
+		if !diagnostics.IsAlreadyReported(err) {
+			fmt.Fprintln(os.Stderr, "still:", err)
+			fmt.Fprintln(&output, err)
+		}
 		fmt.Printf("still dev: build failed (%s)\n", time.Since(started).Round(time.Millisecond))
 		s.mu.Lock()
 		s.buildErr = output.String()
-		if s.buildErr == "" {
-			s.buildErr = err.Error()
-		}
 		s.markReady()
 		s.mu.Unlock()
 		s.broadcast("reload")

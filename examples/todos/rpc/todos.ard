@@ -118,7 +118,17 @@ fn stats() Stats {
   Stats{total: all.size(), open: open, by_priority: by_priority.*}
 }
 
-/// How many live page streams are open.
+/// Live stats: a new value after every change.
+fn watch_stats() live::Watch<Stats> {
+  live::watch(changes, fn() { stats() })
+}
+
+/// A live search: the matching todos now and after every change.
+fn watch_search(query: Str?) live::Watch<[Todo]> {
+  live::watch(changes, fn() { search(query) })
+}
+
+/// How many live streams are open.
 fn watchers() Int {
   changes.size()
 }

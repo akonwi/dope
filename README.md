@@ -95,12 +95,41 @@ h::main_([
 ], ...)
 ```
 
+### Typed subscriptions for client code
+
+An rpc function returning `live::Watch<T>` becomes a subscription in the
+generated client instead of a one-shot call:
+
+```ard
+// rpc/todos.ard
+fn watch_search(query: Str?) live::Watch<[Todo]> {
+  live::watch(changes, fn() { search(query) })
+}
+```
+
+```ts
+// generated rpc.d.ts
+watch_search(args: { query?: string | null }, onValue: (value: Todo[]) => void,
+             options?: WatchOptions): Unsubscribe;
+
+// app.js
+const stop = todos.watch_search({ query: "milk" }, renderList);
+```
+
+The server sends the current value on (re)connect and a fresh one after every
+publish on the hub, as JSON `value` events over `GET /_rpc/<module>.<fn>?args=…`
+(EventSource, so network drops reconnect automatically). The generator
+recognizes `live::Watch<T>` by its AIR type (a generic instance of still's
+`Watch`), not by name. The SPA in `examples/todos` is fully live this way.
+
+### Shared vs per-tab views
+
 Two patterns in one: shared views (stats) are pushed as HTML; per-tab views
 (a search-filtered list) are refreshed by a revision signal so each tab keeps
 its own state. Because the hub lives in the domain module, changes made
 through the typed RPC client (the SPA) update Datastar tabs too.
-`examples/todos/e2e/live.mjs` checks this across four browser contexts,
-including unsubscribe on tab close.
+`examples/todos/e2e/live.mjs` checks this across Datastar tabs and the SPA
+(21 checks), including that closing a tab or re-subscribing closes streams.
 
 ## Static sites: `still export` + `still/markdown`
 
@@ -228,8 +257,7 @@ cd examples/todos && tsc -p .
 
 ## Not built yet
 
-- Typed subscriptions in the RPC client (an SSE procedure kind), so SPAs get
-  live updates without Datastar.
+- Multi-instance hubs (Postgres LISTEN/NOTIFY or Redis behind `live::Hub`).
 - Static prerendering of pages at build time.
 - Vite/SPA integration, streaming (SSE) procedures, generic struct types,
   dependency types as parameters, stricter decoding (unknown fields).

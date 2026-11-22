@@ -120,6 +120,15 @@ fn decode_args(request: dram::Request, target: Any) Void!Str {
   }
 }
 
+/// Decode RPC arguments sent as JSON in the `args` query parameter, as
+/// subscriptions (event streams) do. A missing parameter decodes as `{}`.
+fn decode_query_args(request: dram::Request, target: Any) Void!Str {
+  match json::Unmarshal(request.query("args").or("{{}}").bytes(), target) {
+    ok => Result::ok(()),
+    err(error) => Result::err(error.error()),
+  }
+}
+
 /// Reject a malformed RPC call. Clients surface this as a thrown error, not
 /// as a typed `err` value.
 fn bad_request(response: &mut dram::Response, message: Str) {

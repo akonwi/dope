@@ -73,6 +73,15 @@ export interface CallOptions {
   headers?: Record<string, string>;
 }
 
+/** Options for subscriptions. */
+export interface WatchOptions {
+  /** Called when the stream fails permanently (e.g. invalid arguments). Network drops reconnect automatically. */
+  onError?: (error: RpcError) => void;
+}
+
+/** Stops a subscription. */
+export type Unsubscribe = () => void;
+
 /** Where procedures are served. Defaults to "/_rpc". */
 export declare function configure(options: { baseUrl?: string; fetch?: typeof fetch }): void;
 
@@ -115,6 +124,21 @@ async function call(route, args, options = {}) {
     throw new RpcError(payload.error ?? response.statusText, response.status);
   }
   return payload;
+}
+
+// Subscriptions use EventSource: it reconnects after network drops and the
+// server re-sends the current value on every (re)connect.
+function watch(route, args, onValue, options = {}) {
+  const url = settings.baseUrl + "/" + route + "?args=" + encodeURIComponent(JSON.stringify(args ?? {}));
+  const source = new EventSource(url);
+  source.addEventListener("value", (event) => onValue(JSON.parse(event.data)));
+  source.addEventListener("failure", (event) => options.onError?.(new RpcError(event.data, 500)));
+  source.onerror = () => {
+    if (source.readyState === EventSource.CLOSED) {
+      options.onError?.(new RpcError("subscription closed by the server", 0));
+    }
+  };
+  return () => source.close();
 }
 
 `
@@ -217,6 +241,12 @@ func (g *tsGen) procedure(d, j *strings.Builder, p procedure) {
 			}
 		}
 		argsType = "{ " + strings.Join(fields, "; ") + " }"
+	}
+
+	if p.IsWatch() {
+		fmt.Fprintf(d, "  %s(args: %s, onValue: (value: %s) => void, options?: WatchOptions): Unsubscribe;\n", tsKey(p.Name), argsType, g.expr(p.Watch))
+		fmt.Fprintf(j, "  %s: (args, onValue, options) => watch(%q, args, onValue, options),\n", tsKey(p.Name), p.Route())
+		return
 	}
 
 	var result string

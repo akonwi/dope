@@ -1,4 +1,5 @@
 use dram
+use go:encoding/json
 use go:sync
 use go:time
 
@@ -98,6 +99,36 @@ fn stream(request: dram::Request, response: &mut dram::Response, hub: Hub, rende
         request.context.Done().recv() => false,
         time::After(15 * time::Second).recv() => events.comment("keepalive"),
       }
+    }
+  })
+}
+
+/// A value that changes over time: `compute` is re-run after every publish
+/// on `hub`. Return one from an rpc function to give the generated client a
+/// typed subscription instead of a one-shot call:
+///
+///     fn watch_stats() live::Watch<Stats> {
+///       live::watch(changes, fn() { stats() })
+///     }
+struct Watch {
+  hub: Hub,
+  compute: fn() $T,
+}
+
+fn watch(hub: Hub, compute: fn() $T) Watch<$T> {
+  Watch{hub: hub, compute: compute}
+}
+
+/// Stream a watch as JSON `value` events: the current value now, then a
+/// fresh one after every publish. Used by generated rpc code.
+fn serve(request: dram::Request, response: &mut dram::Response, watched: Watch<$T>) {
+  stream(request, response, watched.hub, fn(events) {
+    match json::Marshal(watched.compute()) {
+      ok(body) => events.send(data: Str::from(body), event: "value"),
+      err(error) => {
+        events.send(data: error.error(), event: "failure")
+        false
+      },
     }
   })
 }

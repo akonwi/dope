@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -86,6 +87,7 @@ func export(a *app, outDir string, routes []string) error {
 	}
 	if len(c.dynamic) > 0 {
 		sort.Strings(c.dynamic)
+		c.dynamic = slices.Compact(c.dynamic)
 		fmt.Println("\nneeds the server (won't work on a static host):")
 		for _, d := range c.dynamic {
 			fmt.Println("  " + d)

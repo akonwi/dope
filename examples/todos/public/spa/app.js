@@ -8,9 +8,12 @@ const error = /** @type {HTMLElement} */ (document.querySelector("#error"));
 const stats = /** @type {HTMLElement} */ (document.querySelector("#stats"));
 
 const priorityName = Object.fromEntries(Object.entries(Priority).map(([name, value]) => [value, name]));
+const report = (/** @type {unknown} */ e) => {
+  error.textContent = e instanceof RpcError ? `RPC failed (${e.status}): ${e.message}` : String(e);
+};
 
-async function render() {
-  const items = await todos.search({ query: search.value || null });
+/** @param {import("/_still/rpc.js").Todo[]} items */
+function renderList(items) {
   list.replaceChildren(...items.map((todo) => {
     const li = document.createElement("li");
     li.className = todo.done ? "done" : "";
@@ -20,34 +23,34 @@ async function render() {
     /** @type {HTMLElement} */ (li.querySelector("input")).onchange = async () => {
       const result = await todos.toggle({ id: todo.id });
       if (result.err) error.textContent = `No todo with id ${result.err.id}`;
-      render();
     };
-    /** @type {HTMLElement} */ (li.querySelector("button")).onclick = async () => {
-      await todos.remove({ id: todo.id });
-      render();
-    };
+    /** @type {HTMLElement} */ (li.querySelector("button")).onclick = () => todos.remove({ id: todo.id }).catch(report);
     return li;
   }));
-  const s = await todos.stats();
-  stats.textContent = `${s.open} open of ${s.total}`;
 }
+
+// Live data: the server pushes fresh values after every change, from any tab.
+todos.watch_stats({}, (s) => { stats.textContent = `${s.open} open of ${s.total}`; }, { onError: report });
+
+let stopSearch = todos.watch_search({ query: null }, renderList, { onError: report });
+search.oninput = () => {
+  stopSearch();
+  stopSearch = todos.watch_search({ query: search.value || null }, renderList, { onError: report });
+};
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const data = new FormData(form);
   const priority = Priority[/** @type {keyof typeof Priority} */ (data.get("priority"))];
-  const result = await todos.add({ todo: { title: String(data.get("title")), priority, note: null } });
-  if (result.err) {
-    error.textContent = `${result.err.field}: ${result.err.message}`;
-  } else {
-    error.textContent = "";
-    form.reset();
+  try {
+    const result = await todos.add({ todo: { title: String(data.get("title")), priority, note: null } });
+    if (result.err) {
+      error.textContent = `${result.err.field}: ${result.err.message}`;
+    } else {
+      error.textContent = "";
+      form.reset();
+    }
+  } catch (e) {
+    report(e);
   }
-  render();
-});
-
-search.oninput = () => render();
-
-render().catch((e) => {
-  error.textContent = e instanceof RpcError ? `RPC failed (${e.status}): ${e.message}` : String(e);
 });

@@ -1,5 +1,6 @@
-// Live updates across tabs: changes from any tab (Datastar or the typed-RPC
-// SPA) reach every open Datastar page, respecting each page's own search.
+// Live updates across tabs: changes from any tab reach every open page, both
+// Datastar pages (live::stream) and the SPA (typed live::Watch subscriptions),
+// and each page keeps its own search.
 import { chromium } from "playwright";
 const R = process.env.STILL_URL ?? "http://127.0.0.1:8091";
 const rpc = (route, args = {}) =>
@@ -44,12 +45,31 @@ await b.locator("#list li", { hasText: "Buy milk" }).locator("input[type=checkbo
 check("toggle in B reaches A", await until(async () => (await a.locator("#list li.done").count()) === 1, "A done"));
 
 const spa = await open("/spa/");
-await spa.fill("form input", "From the SPA");
-await spa.click("form button");
-check("SPA (typed RPC) change reaches Datastar tabs", await until(async () => (await titles(a)).includes("From the SPA"), "A gets SPA todo"));
+check("SPA list arrives by subscription", await until(async () => (await titles(spa)).join("|") === "Buy milk|Walk dog", "SPA list"));
+check("SPA stats by subscription", await until(async () => (await spa.textContent("#stats")) === "1 open of 2", "SPA stats"));
+check("SPA holds two streams (stats + search)", await until(async () => (await rpc("todos.watchers")).ok === 5, "5 watchers"));
+
+await a.fill("#add input", "Water plants");
+await a.click("#add button");
+check("Datastar change reaches the SPA", await until(async () => (await titles(spa)).includes("Water plants"), "SPA gets A's todo"));
+check("SPA stats pushed", await until(async () => (await spa.textContent("#stats")) === "2 open of 3", "SPA stats 2/3"));
+
+await spa.fill("#search", "wa");
+check("SPA live search", await until(async () => (await titles(spa)).join("|") === "Walk dog|Water plants", "SPA filtered"));
+check("re-subscribing closes the old stream", await until(async () => (await rpc("todos.watchers")).ok === 5, "still 5 watchers"));
+await b.fill("#add input", "Wash car");
+await b.click("#add button");
+check("SPA filtered list updates live", await until(async () => (await titles(spa)).join("|") === "Walk dog|Water plants|Wash car", "SPA filtered live"));
+check("non-matching tabs unaffected by SPA search", (await titles(filtered)).join() === "Buy milk");
+
+await spa.fill("#add input", "From the SPA");
+await spa.click("#add button");
+check("SPA change reaches Datastar tabs", await until(async () => (await titles(a)).includes("From the SPA"), "A gets SPA todo"));
 
 await filtered.context().close();
-check("closing a tab unsubscribes", await until(async () => (await rpc("todos.watchers")).ok === 2, "2 watchers"));
+check("closing a tab unsubscribes", await until(async () => (await rpc("todos.watchers")).ok === 4, "4 watchers"));
+await spa.context().close();
+check("closing the SPA closes both its streams", await until(async () => (await rpc("todos.watchers")).ok === 2, "2 watchers"));
 
 check("no page errors" + (errors.length ? ": " + errors.join("; ") : ""), errors.length === 0);
 await browser.close();
