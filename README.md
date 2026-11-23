@@ -163,7 +163,7 @@ binary and the exported folder served by `python3 -m http.server`.
 
 | Ard | JSON | TypeScript |
 |---|---|---|
-| `Int`, `Float` | number | `number` |
+| `Int`, `Float64` | number | `number` |
 | `Str`, `Bool` | string, boolean | `string`, `boolean` |
 | `[T]`, `[Str: V]` | array, object | `T[]`, `Record<string, V>` |
 | `T?` | value or `null` | `T \| null` |
@@ -175,9 +175,39 @@ binary and the exported folder served by `python3 -m http.server`.
 | fn returning `T` / `Void` | `{"ok": T}` / `{"ok": null}` | `Promise<T>` / `Promise<void>` |
 
 Arguments are sent by name: `todos.toggle({ id: 3 })`. Parameters typed
-`dram::Request` or `&mut dram::Response` are injected, not sent. Malformed
-calls (bad JSON, wrong types, missing arguments) return 400 and the client
-throws `RpcError`; domain errors are values in `err`.
+`dram::Request` or `&mut dram::Response` are injected, not sent. Domain errors
+are values in `err`.
+
+### Bad input
+
+Arguments are checked against the procedure's Ard types before decoding.
+Anything the Ard value can't faithfully hold is a 400 naming the value and
+what was expected, and the client throws `RpcError` with `status` and `path`:
+
+```
+{"id":"x"}                                   id: expected Int, got string
+{"todo":{"title":"a","priority":7}}          todo.priority: expected Priority (0, 1 or 2), got 7
+{"todo":{"title":"a"}}                       todo.priority: missing field
+{"todo":{"title":null,"priority":1}}         todo.title: expected Str, got null
+{"todos":[{…},{"title":"b","priority":"x"}]} todos[1].priority: expected Priority (0, 1 or 2), got string
+{}                                           missing argument: todo
+{bad                                         malformed JSON: invalid character 'b' …
+```
+
+The body is `{"error": message, "path": "todo.priority"}`, without `path`
+when the body as a whole is wrong. Fields typed `T?` may be omitted or `null`,
+and duplicate keys are rejected. Subscriptions get the same 400 for bad
+`args`, delivered to `onError`.
+
+Unknown arguments and struct fields are dropped, so a client and server can
+change an API gradually: a client may send an argument the server doesn't
+take yet (or any more). Field names are case-sensitive: `"Title"` is an
+unknown field, not `title` (encoding/json alone would match it).
+
+`still gen` writes each procedure's parameter types (from AIR) into
+gen/rpc.ard as a schema; `still::decode_args` checks the body against it in
+Go (`ffi/rpcargs`) and then decodes it with `encoding/json` as before.
+`examples/todos/e2e/decoding.mjs` checks the messages above end to end.
 
 ## Commands
 
@@ -253,11 +283,20 @@ cd examples/todos && tsc -p .
 - `if` can't initialize a `let` (it works as a function's tail); use `match`. Bytes to text is
   `Str::from([Byte])`.
 - Argument structs give every field a `?` type, so generated code needs no zero
-  values and missing arguments are detected after decoding.
+  values; required arguments are checked before decoding.
+- `encoding/json` alone can't decode RPC input strictly: Ard's
+  `Maybe.UnmarshalJSON` decodes its payload with a fresh `json.Unmarshal`, so
+  `Decoder.DisallowUnknownFields` stops at every `T?` (all top-level
+  arguments), and json/v2 is still behind `GOEXPERIMENT=jsonv2`. It also
+  zero-fills missing and `null` fields and accepts any integer for an enum,
+  which Ard's exhaustive `match` then misreads. Hence the schema check.
+- A package's own Go code under `ffi/` is importable from its dependents
+  (`use go:github.com/akonwi/still/ffi/rpcargs`), resolved through the
+  generated `go.mod`'s `replace`.
 
 ## Not built yet
 
 - Multi-instance hubs (Postgres LISTEN/NOTIFY or Redis behind `live::Hub`).
 - Static prerendering of pages at build time.
 - Vite/SPA integration, streaming (SSE) procedures, generic struct types,
-  dependency types as parameters, stricter decoding (unknown fields).
+  dependency types as parameters.

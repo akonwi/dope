@@ -23,9 +23,12 @@ func generateArd(a *app, m *model) string {
 	}
 
 	var body strings.Builder
+	// Procedures without parameters get an empty struct too, so their
+	// calls are checked the same way (e.g. malformed JSON is a 400).
 	for _, p := range m.Procs {
 		wire := p.WireParams()
 		if len(wire) == 0 {
+			fmt.Fprintf(&body, "private struct %s {}\n\n", argsStruct(p))
 			continue
 		}
 		fmt.Fprintf(&body, "private struct %s {\n", argsStruct(p))
@@ -34,6 +37,9 @@ func generateArd(a *app, m *model) string {
 		}
 		body.WriteString("}\n\n")
 	}
+
+	body.WriteString("/// Every procedure's parameters, for still::decode_args.\n")
+	fmt.Fprintf(&body, "private fn schema() Str {\n  %s\n}\n\n", ardRawString(schemaJSON(m)))
 
 	body.WriteString("/// Register every rpc procedure and the generated client on `app`.\n")
 	body.WriteString("fn register(app: &mut dram::App) {\n")
@@ -89,8 +95,8 @@ func (g *ardGen) alias(path string) string {
 }
 
 // optional renders the type of an argument-struct field. Every field is
-// optional so the struct literal needs no zero values and missing arguments
-// are detected after decoding.
+// optional so the struct literal needs no zero values; decode_args checks
+// that required arguments are present.
 func (g *ardGen) optional(id air.TypeID) string {
 	if g.m.T(id).Kind == air.TypeMaybe {
 		return g.typeExpr(id)
@@ -104,7 +110,7 @@ func (g *ardGen) typeExpr(id air.TypeID) string {
 	case air.TypeInt:
 		return "Int"
 	case air.TypeFloat64:
-		return "Float"
+		return "Float64"
 	case air.TypeBool:
 		return "Bool"
 	case air.TypeStr:
@@ -133,38 +139,11 @@ func (g *ardGen) handler(b *strings.Builder, p procedure) {
 		method, decode = "get", "still::decode_query_args"
 	}
 	fmt.Fprintf(b, "  app.%s(\"/_rpc/%s\", fn(request: dram::Request, response: &mut dram::Response) {\n", method, p.Route())
-	wire := p.WireParams()
-	if len(wire) == 0 {
-		g.reply(b, p, "    ")
-		b.WriteString("  })\n")
-		return
-	}
 	fmt.Fprintf(b, "    mut args = %s{}\n", argsStruct(p))
-	fmt.Fprintf(b, "    match %s(request, &mut args) {\n", decode)
-	b.WriteString("      err(message) => still::bad_request(response, message),\n")
+	fmt.Fprintf(b, "    match %s(request, schema(), %s, &mut args) {\n", decode, ardString(p.Route()))
+	b.WriteString("      err(problem) => still::reply_bad_input(response, problem),\n")
 	b.WriteString("      ok => {\n")
-	indent := "        "
-	var required []param
-	for _, prm := range wire {
-		if g.m.T(prm.Type).Kind != air.TypeMaybe {
-			required = append(required, prm)
-		}
-	}
-	for i, prm := range required {
-		keyword := "if"
-		if i > 0 {
-			keyword = "} else if"
-		}
-		fmt.Fprintf(b, "%s%s not args.%s.is_some() {\n", indent, keyword, prm.Name)
-		fmt.Fprintf(b, "%s  still::bad_request(response, \"missing argument: %s\")\n", indent, prm.Name)
-	}
-	if len(required) > 0 {
-		fmt.Fprintf(b, "%s} else {\n", indent)
-		g.reply(b, p, indent+"  ")
-		fmt.Fprintf(b, "%s}\n", indent)
-	} else {
-		g.reply(b, p, indent)
-	}
+	g.reply(b, p, "        ")
 	b.WriteString("      },\n")
 	b.WriteString("    }\n")
 	b.WriteString("  })\n")
@@ -182,7 +161,8 @@ func (g *ardGen) call(p procedure) string {
 			if g.m.T(prm.Type).Kind == air.TypeMaybe {
 				args = append(args, "args."+prm.Name)
 			} else {
-				args = append(args, fmt.Sprintf("args.%s.expect(\"checked\")", prm.Name))
+				// decode_args rejects calls missing a required argument.
+				args = append(args, fmt.Sprintf("args.%s.expect(\"checked by decode_args\")", prm.Name))
 			}
 		}
 	}
@@ -218,4 +198,43 @@ func pascal(s string) string {
 		parts[i] = strings.ToUpper(part[:1]) + part[1:]
 	}
 	return strings.Join(parts, "")
+}
+
+// ardString renders s as an Ard string literal: braces are doubled so they
+// are not interpolation.
+func ardString(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '"':
+			b.WriteString(`\"`)
+		case '\\':
+			b.WriteString(`\\`)
+		case '{':
+			b.WriteString("{{")
+		case '}':
+			b.WriteString("}}")
+		case '\n':
+			b.WriteString(`\n`)
+		case '\t':
+			b.WriteString(`\t`)
+		case '\r':
+			b.WriteString(`\r`)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
+// ardRawString renders s as a one-line Ard raw string literal, which reads
+// better for JSON. It falls back to ardString when s contains a backtick or
+// a line break.
+func ardRawString(s string) string {
+	if strings.ContainsAny(s, "`\r\n") {
+		return ardString(s)
+	}
+	return "`" + strings.NewReplacer("{", "{{", "}", "}}").Replace(s) + "`"
 }

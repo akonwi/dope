@@ -4,6 +4,7 @@ go 1.27.0
 
 require (
 	github.com/akonwi/ard v0.0.0
+	github.com/akonwi/still v0.0.0
 	github.com/pelletier/go-toml/v2 v2.2.4
 )
 
@@ -15,3 +16,5 @@ require (
 )
 
 replace github.com/akonwi/ard => ../../../ard/compiler
+
+replace github.com/akonwi/still => ../..

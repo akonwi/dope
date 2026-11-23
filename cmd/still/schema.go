@@ -1,0 +1,96 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+
+	"github.com/akonwi/ard/air"
+	"github.com/akonwi/still/ffi/rpcargs"
+)
+
+// buildSchema describes every procedure's wire parameters for
+// still::decode_args, which checks requests against it before decoding.
+func buildSchema(m *model) rpcargs.Schema {
+	s := rpcargs.Schema{Procedures: map[string][]rpcargs.Arg{}, Types: map[string]rpcargs.Named{}}
+	for _, p := range m.Procs {
+		args := []rpcargs.Arg{}
+		for _, prm := range p.WireParams() {
+			args = append(args, rpcargs.Arg{Name: prm.Name, Type: schemaType(m, &s, prm.Type)})
+		}
+		s.Procedures[p.Route()] = args
+	}
+	if len(s.Types) == 0 {
+		s.Types = nil
+	}
+	return s
+}
+
+func schemaJSON(m *model) string {
+	raw, err := json.Marshal(buildSchema(m))
+	if err != nil {
+		panic(fmt.Sprintf("still: encoding rpc schema: %v", err))
+	}
+	return string(raw)
+}
+
+// schemaType mirrors model.checkWire for inputs, which has already rejected
+// every kind not handled here.
+func schemaType(m *model, s *rpcargs.Schema, id air.TypeID) rpcargs.Type {
+	t := m.T(id)
+	switch t.Kind {
+	case air.TypeInt:
+		return rpcargs.Type{Kind: rpcargs.KindInt}
+	case air.TypeFloat64:
+		return rpcargs.Type{Kind: rpcargs.KindFloat}
+	case air.TypeBool:
+		return rpcargs.Type{Kind: rpcargs.KindBool}
+	case air.TypeStr:
+		return rpcargs.Type{Kind: rpcargs.KindStr}
+	case air.TypeByte:
+		return rpcargs.Type{Kind: rpcargs.KindByte}
+	case air.TypeAny:
+		return rpcargs.Type{Kind: rpcargs.KindAny}
+	case air.TypeList:
+		if m.T(t.Elem).Kind == air.TypeByte {
+			return rpcargs.Type{Kind: rpcargs.KindBytes}
+		}
+		elem := schemaType(m, s, t.Elem)
+		return rpcargs.Type{Kind: rpcargs.KindList, Elem: &elem}
+	case air.TypeMap:
+		elem := schemaType(m, s, t.Value)
+		return rpcargs.Type{Kind: rpcargs.KindMap, Elem: &elem, IntKeys: m.T(t.Key).Kind == air.TypeInt}
+	case air.TypeMaybe:
+		elem := schemaType(m, s, t.Elem)
+		return rpcargs.Type{Kind: rpcargs.KindMaybe, Elem: &elem}
+	case air.TypeEnum:
+		ref := t.ModulePath + "::" + t.Name
+		if _, ok := s.Types[ref]; !ok {
+			named := rpcargs.Named{Name: t.Name, Enum: true, Open: t.EnumOpen}
+			for _, v := range t.Variants {
+				named.Values = append(named.Values, v.Discriminant)
+			}
+			s.Types[ref] = named
+		}
+		return rpcargs.Type{Kind: rpcargs.KindRef, Ref: ref}
+	case air.TypeStruct:
+		ref := t.ModulePath + "::" + t.Name
+		if _, ok := s.Types[ref]; !ok {
+			// Register before visiting fields so recursive structs terminate.
+			s.Types[ref] = rpcargs.Named{Name: t.Name}
+			named := rpcargs.Named{Name: t.Name, Fields: []rpcargs.Field{}}
+			for _, f := range t.Fields {
+				if f.JSON.Skip {
+					continue
+				}
+				key := f.Name
+				if f.JSON.HasName {
+					key = f.JSON.Name
+				}
+				named.Fields = append(named.Fields, rpcargs.Field{JSON: key, Type: schemaType(m, s, f.Type)})
+			}
+			s.Types[ref] = named
+		}
+		return rpcargs.Type{Kind: rpcargs.KindRef, Ref: ref}
+	}
+	panic(fmt.Sprintf("still: no rpc schema for type kind %d", t.Kind))
+}

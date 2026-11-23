@@ -68,6 +68,15 @@ fn add(todo: NewTodo) Todo!Invalid {
   }
 }
 
+/// Add several todos in order, stopping at the first invalid one.
+fn add_many(todos: [NewTodo]) [Todo]!Invalid {
+  let created = &mut List::new<Todo>()
+  for todo in todos {
+    created.push(try add(todo))
+  }
+  Result::ok(created.*)
+}
+
 fn toggle(id: Int) Todo!NotFound {
   lock.Lock()
   defer lock.Unlock()

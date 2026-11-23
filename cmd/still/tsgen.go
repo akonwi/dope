@@ -64,7 +64,9 @@ func generateClient(m *model) (js string, dts string, err error) {
 const dtsPrelude = `/** Thrown when a call fails outside the procedure's typed result: bad input, a server crash, or a network error. */
 export declare class RpcError extends Error {
   readonly status: number;
-  constructor(message: string, status: number);
+  /** For rejected arguments (status 400), where in the arguments the problem is, e.g. "todo.priority". */
+  readonly path?: string;
+  constructor(message: string, status: number, path?: string);
 }
 
 /** Options for every call. */
@@ -75,7 +77,7 @@ export interface CallOptions {
 
 /** Options for subscriptions. */
 export interface WatchOptions {
-  /** Called when the stream fails permanently (e.g. invalid arguments). Network drops reconnect automatically. */
+  /** Called when the stream fails permanently (e.g. rejected arguments, status 400). Network drops reconnect automatically. */
   onError?: (error: RpcError) => void;
 }
 
@@ -88,10 +90,11 @@ export declare function configure(options: { baseUrl?: string; fetch?: typeof fe
 `
 
 const jsPrelude = `export class RpcError extends Error {
-  constructor(message, status) {
+  constructor(message, status, path) {
     super(message);
     this.name = "RpcError";
     this.status = status;
+    if (path !== undefined) this.path = path;
   }
 }
 
@@ -121,9 +124,32 @@ async function call(route, args, options = {}) {
     throw new RpcError(text || response.statusText, response.status);
   }
   if (!response.ok) {
-    throw new RpcError(payload.error ?? response.statusText, response.status);
+    throw new RpcError(payload.error ?? response.statusText, response.status, payload.path);
   }
   return payload;
+}
+
+// Why a stream was refused. EventSource hides the response, so ask again
+// with fetch: rejected arguments get the same 400 every time. A stream that
+// opens instead is closed at once, as is the probe when controller aborts.
+async function refusal(url, controller) {
+  try {
+    const response = await settings.fetch(url, { signal: controller.signal });
+    if (!response.ok) {
+      const text = await response.text();
+      try {
+        const payload = JSON.parse(text);
+        return new RpcError(payload.error ?? response.statusText, response.status, payload.path);
+      } catch {
+        return new RpcError(text || response.statusText, response.status);
+      }
+    }
+  } catch {
+    // fall through
+  } finally {
+    controller.abort();
+  }
+  return new RpcError("subscription closed by the server", 0);
 }
 
 // Subscriptions use EventSource: it reconnects after network drops and the
@@ -133,12 +159,18 @@ function watch(route, args, onValue, options = {}) {
   const source = new EventSource(url);
   source.addEventListener("value", (event) => onValue(JSON.parse(event.data)));
   source.addEventListener("failure", (event) => options.onError?.(new RpcError(event.data, 500)));
+  let stopped = false;
+  let probe;
   source.onerror = () => {
-    if (source.readyState === EventSource.CLOSED) {
-      options.onError?.(new RpcError("subscription closed by the server", 0));
-    }
+    if (source.readyState !== EventSource.CLOSED || !options.onError || probe) return;
+    probe = new AbortController();
+    refusal(url, probe).then((error) => stopped || options.onError(error));
   };
-  return () => source.close();
+  return () => {
+    stopped = true;
+    probe?.abort();
+    source.close();
+  };
 }
 
 `
