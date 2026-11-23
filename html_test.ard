@@ -1,0 +1,47 @@
+use ard/testing
+use still/datastar as ds
+use still/html as h
+
+private fn same(got: Str, want: Str) Void!Str {
+  testing::assert(got == want, "got {got}, want {want}")
+}
+
+test fn classes_keeps_enabled_names_in_order() Void!Str {
+  try same(h::classes([("item", true), ("done", false), ("high", true)]), "item high")
+  try same(h::classes([("done", false)]), "")
+  testing::pass()
+}
+
+test fn empty_class_is_omitted() Void!Str {
+  try same(h::li(class: h::classes([("done", false)]), text: "x").value, "<li>x</li>")
+  try same(h::li(class: "done", text: "x").value, "<li class=\"done\">x</li>")
+  testing::pass()
+}
+
+test fn attr_if_renders_only_when_true() Void!Str {
+  try same(h::div(attrs: [h::attr_if(false, ds::show("$q"))]).value, "<div></div>")
+  try same(h::div(attrs: [h::attr_if(true, ds::show("$q"))]).value, "<div data-show=\"$q\"></div>")
+  testing::pass()
+}
+
+test fn common_attributes_render_after_element_ones() Void!Str {
+  let button = h::button(text: "×", class: "x", aria_label: "Delete", title: "Delete it", type_: "button", hidden: true)
+  try same(button.value, "<button class=\"x\" type=\"button\" title=\"Delete it\" hidden aria-label=\"Delete\">×</button>")
+  try same(h::td(colspan: 2, text: "a").value, "<td colspan=\"2\">a</td>")
+  try same(h::input(type_: "number", min: "1", max: "9", required: true, maxlength: 2).value, "<input type=\"number\" required min=\"1\" max=\"9\" maxlength=\"2\">")
+  testing::pass()
+}
+
+test fn document_lang_and_body_attributes() Void!Str {
+  let page = h::document("t", lang: "fr", body_class: "dark", body_attrs: [ds::signals(["q": ""])]).value
+  try testing::assert(page == "<!doctype html><html lang=\"fr\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>t</title></head><body class=\"dark\" data-signals=\"{{&#34;q&#34;:&#34;&#34;}}\"></body></html>", page)
+  try same(h::document("t").value, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>t</title></head><body></body></html>")
+  testing::pass()
+}
+
+test fn actions_append_sorted_encoded_query() Void!Str {
+  try same(ds::get("/search"), "@get('/search')")
+  try same(ds::get("/search", query: ["q": "a b&c", "page": "2"]), "@get('/search?page=2&q=a+b%26c')")
+  try same(ds::delete("/x?y=1", query: ["it's": "o'k"]), "@delete('/x?y=1&it%27s=o%27k')")
+  testing::pass()
+}

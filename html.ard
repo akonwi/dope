@@ -1,4 +1,5 @@
 use go:html as gohtml
+use go:strconv
 use go:strings
 
 /// Rendered, safe HTML. Build it with the constructors in this module:
@@ -44,39 +45,71 @@ fn each(items: [$T], render: fn($T) Html) Html {
   Html{value: strings::Join(parts.*, "")}
 }
 
+/// A class list from `(name, on)` pairs, keeping the names that are on, in
+/// order: `classes([("item", true), ("done", todo.done)])`.
+fn classes(names: [(Str, Bool)]) Str {
+  let on = &mut List::new<Str>()
+  for pair in names {
+    let name, enabled = pair
+    if enabled {
+      on.push(name)
+    }
+  }
+  strings::Join(on.*, " ")
+}
+
+/// The attributes every element takes.
+private struct Common {
+  id: Str?,
+  class: Str?,
+  title: Str?,
+  role: Str?,
+  style: Str?,
+  hidden: Bool?,
+  aria_label: Str?,
+  attrs: [Attr]?,
+}
+
 /// Any element. Every element function takes the same optional arguments:
-/// `children`, `text` (escaped, rendered before `children`), `id`, `class`,
-/// and `attrs` for anything else (`aria`, `data-*`, Datastar attributes).
-fn el(tag: Str, children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html {
-  element(tag, children, text, id, class, attrs, [])
+/// `children`, `text` (escaped, rendered before `children`), `id`, `class`
+/// (omitted when empty), `title`, `role`, `style`, `hidden`, `aria_label`,
+/// and `attrs` for anything else (`data-*`, Datastar attributes).
+fn el(tag: Str, children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html {
+  element(tag, children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, [])
 }
 
 /// An element without children or a closing tag, such as `input`.
-fn void_el(tag: Str, id: Str?, class: Str?, attrs: [Attr]?) Html {
-  void_element(tag, id, class, attrs, [])
+fn void_el(tag: Str, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html {
+  void_element(tag, Common{id, class, title, role, style, hidden, aria_label, attrs}, [])
 }
 
-private fn element(tag: Str, children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?, extra: [Attr]) Html {
+private fn element(tag: Str, children: [Html]?, text: Str?, common: Common, extra: [Attr]) Html {
   let escaped = match text {
     content => gohtml::EscapeString(content),
     _ => "",
   }
-  Html{value: "<{tag}{render_attrs(common(id, class, attrs, extra))}>{escaped}{join(children.or([]))}</{tag}>"}
+  Html{value: "<{tag}{render_attrs(all_attrs(common, extra))}>{escaped}{join(children.or([]))}</{tag}>"}
 }
 
-private fn void_element(tag: Str, id: Str?, class: Str?, attrs: [Attr]?, extra: [Attr]) Html {
-  Html{value: "<{tag}{render_attrs(common(id, class, attrs, extra))}>"}
+private fn void_element(tag: Str, common: Common, extra: [Attr]) Html {
+  Html{value: "<{tag}{render_attrs(all_attrs(common, extra))}>"}
 }
 
-/// `id`, `class`, element-specific attributes, then the caller's `attrs`.
-private fn common(id: Str?, class: Str?, attrs: [Attr]?, extra: [Attr]) [Attr] {
+/// `id`, `class`, element-specific attributes, the other common ones, then
+/// the caller's `attrs`.
+private fn all_attrs(common: Common, extra: [Attr]) [Attr] {
   let all = &mut List::new<Attr>()
-  all.push(optional("id", id))
-  all.push(optional("class", class))
+  all.push(optional("id", common.id))
+  all.push(nonempty("class", common.class.or("")))
   for attribute in extra {
     all.push(attribute)
   }
-  for attribute in attrs.or([]) {
+  all.push(optional("title", common.title))
+  all.push(optional("role", common.role))
+  all.push(optional("style", common.style))
+  all.push(optional_flag("hidden", common.hidden))
+  all.push(optional("aria-label", common.aria_label))
+  for attribute in common.attrs.or([]) {
     all.push(attribute)
   }
   all.*
@@ -89,6 +122,20 @@ private fn optional(name: Str, value: Str?) Attr {
   }
 }
 
+private fn nonempty(name: Str, value: Str) Attr {
+  match value == "" {
+    true => none(),
+    false => attr(name, value),
+  }
+}
+
+private fn optional_int(name: Str, value: Int?) Attr {
+  match value {
+    number => attr(name, strconv::Itoa(number)),
+    _ => none(),
+  }
+}
+
 private fn optional_flag(name: Str, on: Bool?) Attr {
   match on.or(false) {
     true => flag(name),
@@ -96,10 +143,12 @@ private fn optional_flag(name: Str, on: Bool?) Attr {
   }
 }
 
-/// A complete HTML document.
-fn document(title: Str, head: [Html]?, body: [Html]?) Html {
+/// A complete HTML document. `lang` defaults to `en`; `body_class` and
+/// `body_attrs` go on `<body>`.
+fn document(title: Str, head: [Html]?, body: [Html]?, lang: Str?, body_class: Str?, body_attrs: [Attr]?) Html {
   let meta = "<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-  Html{value: "<!doctype html><html lang=\"en\"><head>{meta}<title>{gohtml::EscapeString(title)}</title>{join(head.or([]))}</head><body>{join(body.or([]))}</body></html>"}
+  let body_tag = "<body{render_attrs(all_attrs(Common{class: body_class, attrs: body_attrs}, []))}>"
+  Html{value: "<!doctype html><html lang=\"{gohtml::EscapeString(lang.or("en"))}\"><head>{meta}<title>{gohtml::EscapeString(title)}</title>{join(head.or([]))}</head>{body_tag}{join(body.or([]))}</body></html>"}
 }
 
 private fn join(children: [Html]) Str {
@@ -134,6 +183,12 @@ fn none() Attr {
   Attr{name: ""}
 }
 
+/// `attribute` when `condition` holds, otherwise nothing:
+/// `attrs: [attr_if(filterable, ds::show(...))]`.
+fn attr_if(condition: Bool, attribute: Attr) Attr {
+  if condition { attribute } else { none() }
+}
+
 /// A boolean attribute such as `hidden` or `required`.
 fn flag(name: Str) Attr {
   Attr{name: name}
@@ -144,80 +199,196 @@ fn aria(name: Str, value: Str) Attr { attr("aria-{name}", value) }
 // Elements. Named arguments only, e.g.
 //     h::li(id: "todo-1", class: "done", children: [h::span(text: title)])
 
-fn div(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("div", children, text, id, class, attrs, []) }
-fn span(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("span", children, text, id, class, attrs, []) }
-fn p(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("p", children, text, id, class, attrs, []) }
-fn em(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("em", children, text, id, class, attrs, []) }
-fn strong(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("strong", children, text, id, class, attrs, []) }
-fn small(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("small", children, text, id, class, attrs, []) }
-fn h1(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("h1", children, text, id, class, attrs, []) }
-fn h2(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("h2", children, text, id, class, attrs, []) }
-fn h3(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("h3", children, text, id, class, attrs, []) }
-fn ul(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("ul", children, text, id, class, attrs, []) }
-fn ol(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("ol", children, text, id, class, attrs, []) }
-fn li(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("li", children, text, id, class, attrs, []) }
-fn header(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("header", children, text, id, class, attrs, []) }
-fn footer(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("footer", children, text, id, class, attrs, []) }
-fn nav(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("nav", children, text, id, class, attrs, []) }
-fn section(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("section", children, text, id, class, attrs, []) }
-fn article(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("article", children, text, id, class, attrs, []) }
-fn main(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("main", children, text, id, class, attrs, []) }
+fn div(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("div", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn span(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("span", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn p(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("p", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn em(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("em", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn strong(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("strong", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn small(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("small", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn b(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("b", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn i(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("i", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn h1(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("h1", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn h2(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("h2", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn h3(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("h3", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn h4(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("h4", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn h5(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("h5", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn h6(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("h6", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn ul(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("ul", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn ol(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("ol", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn li(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("li", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn dl(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("dl", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn dt(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("dt", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn dd(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("dd", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn header(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("header", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn footer(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("footer", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn nav(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("nav", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn section(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("section", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn article(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("article", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn aside(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("aside", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn main(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("main", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn figure(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("figure", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn figcaption(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("figcaption", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn pre(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("pre", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn code(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("code", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn table(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("table", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn caption(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("caption", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn thead(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("thead", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn tbody(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("tbody", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn tfoot(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("tfoot", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn tr(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("tr", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn summary(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("summary", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
+fn legend(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?) Html { element("legend", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, []) }
 
-fn a(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?, href: Str?) Html {
-  element("a", children, text, id, class, attrs, [optional("href", href)])
+fn a(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?, href: Str?, target: Str?, rel: Str?) Html {
+  element("a", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, [
+    optional("href", href),
+    optional("target", target),
+    optional("rel", rel),
+  ])
 }
 
-fn form(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?, action: Str?, method: Str?) Html {
-  element("form", children, text, id, class, attrs, [optional("action", action), optional("method", method)])
+fn form(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?, action: Str?, method: Str?) Html {
+  element("form", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, [
+    optional("action", action),
+    optional("method", method),
+  ])
 }
 
-fn label(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?, for_: Str?) Html {
-  element("label", children, text, id, class, attrs, [optional("for", for_)])
+fn label(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?, for_: Str?) Html {
+  element("label", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, [
+    optional("for", for_),
+  ])
 }
 
-fn button(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?, type_: Str?, disabled: Bool?) Html {
-  element("button", children, text, id, class, attrs, [optional("type", type_), optional_flag("disabled", disabled)])
+fn button(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?, type_: Str?, name: Str?, value: Str?, disabled: Bool?, autofocus: Bool?) Html {
+  element("button", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, [
+    optional("type", type_),
+    optional("name", name),
+    optional("value", value),
+    optional_flag("disabled", disabled),
+    optional_flag("autofocus", autofocus),
+  ])
 }
 
 /// `<select>` (`select` is an Ard keyword).
-fn select_(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?, name: Str?, disabled: Bool?) Html {
-  element("select", children, text, id, class, attrs, [optional("name", name), optional_flag("disabled", disabled)])
+fn select_(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?, name: Str?, disabled: Bool?, required: Bool?, autofocus: Bool?) Html {
+  element("select", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, [
+    optional("name", name),
+    optional_flag("disabled", disabled),
+    optional_flag("required", required),
+    optional_flag("autofocus", autofocus),
+  ])
 }
 
-fn option(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?, value: Str?, selected: Bool?) Html {
-  element("option", children, text, id, class, attrs, [optional("value", value), optional_flag("selected", selected)])
+fn option(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?, value: Str?, selected: Bool?, disabled: Bool?) Html {
+  element("option", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, [
+    optional("value", value),
+    optional_flag("selected", selected),
+    optional_flag("disabled", disabled),
+  ])
 }
 
-fn textarea(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?, name: Str?, placeholder: Str?) Html {
-  element("textarea", children, text, id, class, attrs, [optional("name", name), optional("placeholder", placeholder)])
+fn textarea(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?, name: Str?, placeholder: Str?, rows: Int?, maxlength: Int?, required: Bool?, readonly: Bool?, disabled: Bool?, autofocus: Bool?) Html {
+  element("textarea", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, [
+    optional("name", name),
+    optional("placeholder", placeholder),
+    optional_int("rows", rows),
+    optional_int("maxlength", maxlength),
+    optional_flag("required", required),
+    optional_flag("readonly", readonly),
+    optional_flag("disabled", disabled),
+    optional_flag("autofocus", autofocus),
+  ])
 }
 
-fn script(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?, src: Str?, type_: Str?) Html {
-  element("script", children, text, id, class, attrs, [optional("type", type_), optional("src", src)])
+fn fieldset(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?, disabled: Bool?) Html {
+  element("fieldset", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, [
+    optional_flag("disabled", disabled),
+  ])
 }
 
-fn input(id: Str?, class: Str?, attrs: [Attr]?, type_: Str?, name: Str?, value: Str?, placeholder: Str?, checked: Bool?, disabled: Bool?, autocomplete: Str?) Html {
-  void_element("input", id, class, attrs, [
+fn details(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?, open: Bool?) Html {
+  element("details", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, [
+    optional_flag("open", open),
+  ])
+}
+
+fn blockquote(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?, cite: Str?) Html {
+  element("blockquote", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, [
+    optional("cite", cite),
+  ])
+}
+
+fn time(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?, datetime: Str?) Html {
+  element("time", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, [
+    optional("datetime", datetime),
+  ])
+}
+
+fn th(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?, scope: Str?, colspan: Int?, rowspan: Int?) Html {
+  element("th", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, [
+    optional("scope", scope),
+    optional_int("colspan", colspan),
+    optional_int("rowspan", rowspan),
+  ])
+}
+
+fn td(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?, colspan: Int?, rowspan: Int?) Html {
+  element("td", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, [
+    optional_int("colspan", colspan),
+    optional_int("rowspan", rowspan),
+  ])
+}
+
+fn script(children: [Html]?, text: Str?, id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?, src: Str?, type_: Str?) Html {
+  element("script", children, text, Common{id, class, title, role, style, hidden, aria_label, attrs}, [
+    optional("type", type_),
+    optional("src", src),
+  ])
+}
+
+fn input(id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?, type_: Str?, name: Str?, value: Str?, placeholder: Str?, checked: Bool?, disabled: Bool?, required: Bool?, readonly: Bool?, autofocus: Bool?, autocomplete: Str?, min: Str?, max: Str?, step: Str?, maxlength: Int?, pattern: Str?) Html {
+  void_element("input", Common{id, class, title, role, style, hidden, aria_label, attrs}, [
     optional("type", type_),
     optional("name", name),
     optional("value", value),
     optional("placeholder", placeholder),
     optional_flag("checked", checked),
     optional_flag("disabled", disabled),
+    optional_flag("required", required),
+    optional_flag("readonly", readonly),
+    optional_flag("autofocus", autofocus),
     optional("autocomplete", autocomplete),
+    optional("min", min),
+    optional("max", max),
+    optional("step", step),
+    optional_int("maxlength", maxlength),
+    optional("pattern", pattern),
   ])
 }
 
-fn img(id: Str?, class: Str?, attrs: [Attr]?, src: Str?, alt: Str?) Html {
-  void_element("img", id, class, attrs, [optional("src", src), optional("alt", alt)])
+fn img(id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?, src: Str?, alt: Str?, width: Int?, height: Int?) Html {
+  void_element("img", Common{id, class, title, role, style, hidden, aria_label, attrs}, [
+    optional("src", src),
+    optional("alt", alt),
+    optional_int("width", width),
+    optional_int("height", height),
+  ])
 }
 
-fn link(id: Str?, class: Str?, attrs: [Attr]?, rel: Str?, href: Str?, type_: Str?) Html {
-  void_element("link", id, class, attrs, [optional("rel", rel), optional("type", type_), optional("href", href)])
+fn link(id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?, rel: Str?, href: Str?, type_: Str?) Html {
+  void_element("link", Common{id, class, title, role, style, hidden, aria_label, attrs}, [
+    optional("rel", rel),
+    optional("type", type_),
+    optional("href", href),
+  ])
 }
 
-fn meta(id: Str?, class: Str?, attrs: [Attr]?, name: Str?, content: Str?) Html {
-  void_element("meta", id, class, attrs, [optional("name", name), optional("content", content)])
+fn meta(id: Str?, class: Str?, title: Str?, role: Str?, style: Str?, hidden: Bool?, aria_label: Str?, attrs: [Attr]?, name: Str?, content: Str?) Html {
+  void_element("meta", Common{id, class, title, role, style, hidden, aria_label, attrs}, [
+    optional("name", name),
+    optional("content", content),
+  ])
 }
 
 fn br() Html { void_el("br") }
@@ -227,4 +398,3 @@ fn hr() Html { void_el("hr") }
 fn stylesheet(url: Str) Html {
   link(rel: "stylesheet", href: url)
 }
-

@@ -2,6 +2,7 @@ use ard/embed
 use dram
 use still/html
 use go:encoding/json
+use go:net/url as neturl
 use go:strings
 
 /// How patched elements are applied to the page.
@@ -142,10 +143,28 @@ fn init(expression: Str) html::Attr { html::attr("data-init", expression) }
 fn effect(expression: Str) html::Attr { html::attr("data-effect", expression) }
 fn indicator(signal: Str) html::Attr { html::flag("data-indicator:{signal}") }
 
-// Actions, for use inside attribute expressions.
+// Actions, for use inside attribute expressions. `query` is appended to the
+// URL, URL-encoded and sorted by key: `get("/search", query: ["page": "2"])`.
 
-fn get(url: Str) Str { "@get('{url}')" }
-fn post(url: Str) Str { "@post('{url}')" }
-fn put(url: Str) Str { "@put('{url}')" }
-fn patch(url: Str) Str { "@patch('{url}')" }
-fn delete(url: Str) Str { "@delete('{url}')" }
+fn get(url: Str, query: [Str: Str]?) Str { "@get('{with_query(url, query)}')" }
+fn post(url: Str, query: [Str: Str]?) Str { "@post('{with_query(url, query)}')" }
+fn put(url: Str, query: [Str: Str]?) Str { "@put('{with_query(url, query)}')" }
+fn patch(url: Str, query: [Str: Str]?) Str { "@patch('{with_query(url, query)}')" }
+fn delete(url: Str, query: [Str: Str]?) Str { "@delete('{with_query(url, query)}')" }
+
+private fn with_query(url: Str, query: [Str: Str]?) Str {
+  let params = query.or([:])
+  let keys = &mut params.keys()
+  keys.sort(fn(a: Str, b: Str) Bool { strings::Compare(a, b) < 0 })
+  let pairs = &mut List::new<Str>()
+  for key in keys.* {
+    pairs.push("{neturl::QueryEscape(key)}={neturl::QueryEscape(params.get(key).or(""))}")
+  }
+  match pairs.size() == 0 {
+    true => url,
+    false => match strings::Contains(url, "?") {
+      true => "{url}&{strings::Join(pairs.*, "&")}",
+      false => "{url}?{strings::Join(pairs.*, "&")}",
+    },
+  }
+}

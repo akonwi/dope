@@ -64,15 +64,40 @@ Components are plain Ard functions returning `html::Html`. The full page and
 every patch render through the same functions, and text is escaped, so
 markup can't be injected by data.
 
-Elements take only optional named arguments: `children`, `text` (escaped,
-before `children`), `id`, `class`, `attrs` for anything else, plus
-element-specific ones (`a(href:)`, `img(src:, alt:)`,
-`input(type_:, name:, value:, placeholder:, checked:, disabled:, autocomplete:)`,
-`button(type_:, disabled:)`, `label(for_:)`, `option(value:, selected:)`,
-`select_(name:)`, `form(action:, method:)`, `link(rel:, href:, type_:)`,
-`meta(name:, content:)`, `script(src:, type_:)`). Boolean attributes are
-rendered only when true. `h::el(tag, ...)` covers any other element;
-`h::attr`, `h::flag`, `h::aria` and the Datastar helpers build `attrs`.
+Elements take only optional named arguments. Every element takes
+`children`, `text` (escaped, before `children`), `id`, `class` (omitted when
+empty), `title`, `role`, `style`, `hidden`, `aria_label`, and `attrs` for
+anything else. Some take element-specific ones:
+
+- `a(href:, target:, rel:)`, `img(src:, alt:, width:, height:)`,
+  `link(rel:, href:, type_:)`, `meta(name:, content:)`, `script(src:, type_:)`
+- `form(action:, method:)`, `label(for_:)`, `fieldset(disabled:)`
+- `input(type_:, name:, value:, placeholder:, checked:, disabled:, required:,
+  readonly:, autofocus:, autocomplete:, min:, max:, step:, maxlength:, pattern:)`
+- `button(type_:, name:, value:, disabled:, autofocus:)`,
+  `select_(name:, disabled:, required:, autofocus:)`,
+  `option(value:, selected:, disabled:)`, `textarea(name:, placeholder:, rows:,
+  maxlength:, required:, readonly:, disabled:, autofocus:)`
+- `th(scope:, colspan:, rowspan:)`, `td(colspan:, rowspan:)`,
+  `details(open:)`, `blockquote(cite:)`, `time(datetime:)`
+
+Boolean attributes are rendered only when true. There are functions for the
+common elements (text, headings, lists, `dl`, sectioning, `table` and its
+parts, `pre`/`code`, `figure`, `details`/`summary`, forms). `h::el(tag, ...)`
+and `h::void_el(tag, ...)` cover any other. `h::attr`, `h::flag`, `h::aria`
+and the Datastar helpers build `attrs`.
+
+Conditionals without a `match`:
+
+```ard
+h::li(class: h::classes([("todo", true), ("done", todo.done)]))  // "todo done"
+h::li(attrs: [h::attr_if(filterable, ds::show("$q !== ''"))])    // or nothing
+h::when(signed_in, logout_button())                              // or no markup
+```
+
+`h::document(title, head:, body:, lang:, body_class:, body_attrs:)` builds the
+page (`lang` defaults to `en`). A layout can splice its caller's extra head
+tags with `h::fragment(head)`; see `examples/site`.
 
 ```ard
 use still/datastar as ds
@@ -114,7 +139,12 @@ app.post("/todos", fn(request, response) {
   (a map, or a struct for mixed types).
 - Attribute helpers: `on`, `bind`, `signals`, `text`, `show`, `class`, `attr`,
   `init`, `effect`, `indicator`; actions `get`, `post`, `put`, `patch`,
-  `delete` (each returns the `@verb('url')` expression).
+  `delete` (each returns the `@verb('url')` expression). Actions take an
+  optional `query` map, URL-encoded and sorted by key:
+  `ds::get("/search", query: ["page": "2"])` is `@get('/search?page=2')`.
+- One struct can both declare a page's signals (`ds::signals(initial())`)
+  and read them back (`mut s = initial()` then `ds::read_signals(request, &mut s)`),
+  so fields missing from a request keep their initial values.
 
 ## Live updates: `still/live`
 
@@ -269,6 +299,7 @@ Go (`ffi/rpcargs`) and then decodes it with `encoding/json` as before.
 ./bin/still build examples/todos --out bin/todos   # ship: one binary
 ./bin/still export examples/site --out dist    # static files for any host
 ./bin/still gen examples/todos                 # just regenerate the RPC layer
+ard test html_test.ard                         # html/datastar unit tests (also live_test.ard)
 ```
 
 The app's entry point is `main.ard`; it should start with
@@ -332,7 +363,11 @@ cd examples/todos && tsc -p .
 - Third-party Go modules work from a dependency package's own `go.mod`
   (goldmark from still), with no FFI glue.
 - `if` can't initialize a `let` (it works as a function's tail); use `match`. Bytes to text is
-  `Str::from([Byte])`.
+  `Str::from([Byte])`. A bare `match` can't be a list element (wrap it in
+  parentheses, which `ard format` then rejects), hence `h::attr_if` and
+  `h::classes`.
+- No default parameters or variadics; `type Node = Str | Html` unions work as
+  parameter types, but lists aren't covariant (`[Html]` isn't a `[Node]`).
 - Nullable parameters make good optional named arguments: callers can omit
   any of them, pass them in any order, and pass plain values (auto-wrapped).
   `select`, `type` and `for` are keywords even as argument labels, hence
