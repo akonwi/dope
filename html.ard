@@ -44,19 +44,62 @@ fn each(items: [$T], render: fn($T) Html) Html {
   Html{value: strings::Join(parts.*, "")}
 }
 
-fn el(tag: Str, attrs: [Attr], children: [Html]) Html {
-  Html{value: "<{tag}{render_attrs(attrs)}>{join(children)}</{tag}>"}
+/// Any element. Every element function takes the same optional arguments:
+/// `children`, `text` (escaped, rendered before `children`), `id`, `class`,
+/// and `attrs` for anything else (`aria`, `data-*`, Datastar attributes).
+fn el(tag: Str, children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html {
+  element(tag, children, text, id, class, attrs, [])
 }
 
 /// An element without children or a closing tag, such as `input`.
-fn void_el(tag: Str, attrs: [Attr]) Html {
-  Html{value: "<{tag}{render_attrs(attrs)}>"}
+fn void_el(tag: Str, id: Str?, class: Str?, attrs: [Attr]?) Html {
+  void_element(tag, id, class, attrs, [])
+}
+
+private fn element(tag: Str, children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?, extra: [Attr]) Html {
+  let escaped = match text {
+    content => gohtml::EscapeString(content),
+    _ => "",
+  }
+  Html{value: "<{tag}{render_attrs(common(id, class, attrs, extra))}>{escaped}{join(children.or([]))}</{tag}>"}
+}
+
+private fn void_element(tag: Str, id: Str?, class: Str?, attrs: [Attr]?, extra: [Attr]) Html {
+  Html{value: "<{tag}{render_attrs(common(id, class, attrs, extra))}>"}
+}
+
+/// `id`, `class`, element-specific attributes, then the caller's `attrs`.
+private fn common(id: Str?, class: Str?, attrs: [Attr]?, extra: [Attr]) [Attr] {
+  let all = &mut List::new<Attr>()
+  all.push(optional("id", id))
+  all.push(optional("class", class))
+  for attribute in extra {
+    all.push(attribute)
+  }
+  for attribute in attrs.or([]) {
+    all.push(attribute)
+  }
+  all.*
+}
+
+private fn optional(name: Str, value: Str?) Attr {
+  match value {
+    present => attr(name, present),
+    _ => none(),
+  }
+}
+
+private fn optional_flag(name: Str, on: Bool?) Attr {
+  match on.or(false) {
+    true => flag(name),
+    false => none(),
+  }
 }
 
 /// A complete HTML document.
-fn document(title: Str, head: [Html], body: [Html]) Html {
+fn document(title: Str, head: [Html]?, body: [Html]?) Html {
   let meta = "<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-  Html{value: "<!doctype html><html lang=\"en\"><head>{meta}<title>{gohtml::EscapeString(title)}</title>{join(head)}</head><body>{join(body)}</body></html>"}
+  Html{value: "<!doctype html><html lang=\"en\"><head>{meta}<title>{gohtml::EscapeString(title)}</title>{join(head.or([]))}</head><body>{join(body.or([]))}</body></html>"}
 }
 
 private fn join(children: [Html]) Str {
@@ -80,7 +123,7 @@ private fn render_attrs(attrs: [Attr]) Str {
   strings::Join(parts.*, "")
 }
 
-// Attributes
+// Attributes, for an element's `attrs`.
 
 fn attr(name: Str, value: Str) Attr {
   Attr{name: name, value: Maybe::new(value)}
@@ -91,63 +134,97 @@ fn none() Attr {
   Attr{name: ""}
 }
 
-/// A boolean attribute such as `checked` or `disabled`.
+/// A boolean attribute such as `hidden` or `required`.
 fn flag(name: Str) Attr {
   Attr{name: name}
 }
 
-/// A boolean attribute present only when `on` is true.
-fn flag_if(name: Str, on: Bool) Attr {
-  if on { flag(name) } else { none() }
-}
-
-fn id(value: Str) Attr { attr("id", value) }
-fn class(value: Str) Attr { attr("class", value) }
-fn href(value: Str) Attr { attr("href", value) }
-fn src(value: Str) Attr { attr("src", value) }
-fn rel(value: Str) Attr { attr("rel", value) }
-fn name(value: Str) Attr { attr("name", value) }
-fn value(value: Str) Attr { attr("value", value) }
-fn input_type(value: Str) Attr { attr("type", value) }
-fn placeholder(value: Str) Attr { attr("placeholder", value) }
 fn aria(name: Str, value: Str) Attr { attr("aria-{name}", value) }
 
-// Elements
+// Elements. Named arguments only, e.g.
+//     h::li(id: "todo-1", class: "done", children: [h::span(text: title)])
 
-fn div(attrs: [Attr], children: [Html]) Html { el("div", attrs, children) }
-fn span(attrs: [Attr], children: [Html]) Html { el("span", attrs, children) }
-fn p(attrs: [Attr], children: [Html]) Html { el("p", attrs, children) }
-fn a(attrs: [Attr], children: [Html]) Html { el("a", attrs, children) }
-fn em(attrs: [Attr], children: [Html]) Html { el("em", attrs, children) }
-fn strong(attrs: [Attr], children: [Html]) Html { el("strong", attrs, children) }
-fn small(attrs: [Attr], children: [Html]) Html { el("small", attrs, children) }
-fn h1(attrs: [Attr], children: [Html]) Html { el("h1", attrs, children) }
-fn h2(attrs: [Attr], children: [Html]) Html { el("h2", attrs, children) }
-fn h3(attrs: [Attr], children: [Html]) Html { el("h3", attrs, children) }
-fn ul(attrs: [Attr], children: [Html]) Html { el("ul", attrs, children) }
-fn ol(attrs: [Attr], children: [Html]) Html { el("ol", attrs, children) }
-fn li(attrs: [Attr], children: [Html]) Html { el("li", attrs, children) }
-fn header(attrs: [Attr], children: [Html]) Html { el("header", attrs, children) }
-fn footer(attrs: [Attr], children: [Html]) Html { el("footer", attrs, children) }
-fn nav(attrs: [Attr], children: [Html]) Html { el("nav", attrs, children) }
-fn section(attrs: [Attr], children: [Html]) Html { el("section", attrs, children) }
-fn article(attrs: [Attr], children: [Html]) Html { el("article", attrs, children) }
-fn main_(attrs: [Attr], children: [Html]) Html { el("main", attrs, children) }
-fn form(attrs: [Attr], children: [Html]) Html { el("form", attrs, children) }
-fn label(attrs: [Attr], children: [Html]) Html { el("label", attrs, children) }
-fn button(attrs: [Attr], children: [Html]) Html { el("button", attrs, children) }
-fn select_(attrs: [Attr], children: [Html]) Html { el("select", attrs, children) }
-fn option(attrs: [Attr], children: [Html]) Html { el("option", attrs, children) }
-fn textarea(attrs: [Attr], children: [Html]) Html { el("textarea", attrs, children) }
-fn script(attrs: [Attr], children: [Html]) Html { el("script", attrs, children) }
-fn input(attrs: [Attr]) Html { void_el("input", attrs) }
-fn link(attrs: [Attr]) Html { void_el("link", attrs) }
-fn meta(attrs: [Attr]) Html { void_el("meta", attrs) }
-fn img(attrs: [Attr]) Html { void_el("img", attrs) }
-fn br() Html { void_el("br", []) }
-fn hr() Html { void_el("hr", []) }
+fn div(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("div", children, text, id, class, attrs, []) }
+fn span(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("span", children, text, id, class, attrs, []) }
+fn p(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("p", children, text, id, class, attrs, []) }
+fn em(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("em", children, text, id, class, attrs, []) }
+fn strong(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("strong", children, text, id, class, attrs, []) }
+fn small(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("small", children, text, id, class, attrs, []) }
+fn h1(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("h1", children, text, id, class, attrs, []) }
+fn h2(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("h2", children, text, id, class, attrs, []) }
+fn h3(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("h3", children, text, id, class, attrs, []) }
+fn ul(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("ul", children, text, id, class, attrs, []) }
+fn ol(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("ol", children, text, id, class, attrs, []) }
+fn li(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("li", children, text, id, class, attrs, []) }
+fn header(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("header", children, text, id, class, attrs, []) }
+fn footer(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("footer", children, text, id, class, attrs, []) }
+fn nav(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("nav", children, text, id, class, attrs, []) }
+fn section(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("section", children, text, id, class, attrs, []) }
+fn article(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("article", children, text, id, class, attrs, []) }
+fn main(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?) Html { element("main", children, text, id, class, attrs, []) }
+
+fn a(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?, href: Str?) Html {
+  element("a", children, text, id, class, attrs, [optional("href", href)])
+}
+
+fn form(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?, action: Str?, method: Str?) Html {
+  element("form", children, text, id, class, attrs, [optional("action", action), optional("method", method)])
+}
+
+fn label(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?, for_: Str?) Html {
+  element("label", children, text, id, class, attrs, [optional("for", for_)])
+}
+
+fn button(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?, type_: Str?, disabled: Bool?) Html {
+  element("button", children, text, id, class, attrs, [optional("type", type_), optional_flag("disabled", disabled)])
+}
+
+/// `<select>` (`select` is an Ard keyword).
+fn select_(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?, name: Str?, disabled: Bool?) Html {
+  element("select", children, text, id, class, attrs, [optional("name", name), optional_flag("disabled", disabled)])
+}
+
+fn option(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?, value: Str?, selected: Bool?) Html {
+  element("option", children, text, id, class, attrs, [optional("value", value), optional_flag("selected", selected)])
+}
+
+fn textarea(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?, name: Str?, placeholder: Str?) Html {
+  element("textarea", children, text, id, class, attrs, [optional("name", name), optional("placeholder", placeholder)])
+}
+
+fn script(children: [Html]?, text: Str?, id: Str?, class: Str?, attrs: [Attr]?, src: Str?, type_: Str?) Html {
+  element("script", children, text, id, class, attrs, [optional("type", type_), optional("src", src)])
+}
+
+fn input(id: Str?, class: Str?, attrs: [Attr]?, type_: Str?, name: Str?, value: Str?, placeholder: Str?, checked: Bool?, disabled: Bool?, autocomplete: Str?) Html {
+  void_element("input", id, class, attrs, [
+    optional("type", type_),
+    optional("name", name),
+    optional("value", value),
+    optional("placeholder", placeholder),
+    optional_flag("checked", checked),
+    optional_flag("disabled", disabled),
+    optional("autocomplete", autocomplete),
+  ])
+}
+
+fn img(id: Str?, class: Str?, attrs: [Attr]?, src: Str?, alt: Str?) Html {
+  void_element("img", id, class, attrs, [optional("src", src), optional("alt", alt)])
+}
+
+fn link(id: Str?, class: Str?, attrs: [Attr]?, rel: Str?, href: Str?, type_: Str?) Html {
+  void_element("link", id, class, attrs, [optional("rel", rel), optional("type", type_), optional("href", href)])
+}
+
+fn meta(id: Str?, class: Str?, attrs: [Attr]?, name: Str?, content: Str?) Html {
+  void_element("meta", id, class, attrs, [optional("name", name), optional("content", content)])
+}
+
+fn br() Html { void_el("br") }
+fn hr() Html { void_el("hr") }
 
 /// Link a stylesheet.
 fn stylesheet(url: Str) Html {
-  link([rel("stylesheet"), href(url)])
+  link(rel: "stylesheet", href: url)
 }
+

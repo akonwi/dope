@@ -13,7 +13,7 @@ try {
   check("initial heading", (await page.textContent("h1")) === "todos");
 
   let t = Date.now(); let wait = reloaded();
-  fs.writeFileSync(APP + "/pages.ard", pages.replace('h::text("todos")', 'h::text("todos (edited)")'));
+  fs.writeFileSync(APP + "/pages.ard", pages.replace('h::h1(text: "todos")', 'h::h1(text: "todos (edited)")'));
   await wait;
   check(`ard edit -> rebuild + reload (${Date.now() - t}ms)`, (await page.textContent("h1")) === "todos (edited)");
 

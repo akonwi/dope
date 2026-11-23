@@ -23,23 +23,68 @@ gen/     ──► embed::fs ──┴► ard build ──► one binary
   `POST /_rpc/<module>.<function>`.
 - `still gen` loads the app with the Ard compiler (`checker` + `air`), so the
   client's types come from the real checked signatures, not annotations.
-- `still::serve_static` serves an embedded `public/` for every unmatched GET.
+- `still::mount_static` serves an embedded `public/` for every unmatched GET.
 - `gen/rpc.ard` serves the client at `/_still/rpc.js` (and `.d.ts`).
+
+## An app
+
+```ard
+// main.ard
+use ard/embed
+use dram
+use still
+use todos/gen/rpc
+use todos/pages
+
+let public = embed::fs(["public"])
+
+fn main() {
+  let app = &mut dram::App::new()
+  pages::register(app)                   // your routes
+  rpc::register(app)                     // generated from rpc/*.ard
+  still::mount_static(app, public)       // public/ for unmatched GETs
+  still::listen(app, 8091)               // $PORT if set, else 8091
+}
+```
+
+- `still::listen(app, port: Int?)` listens on `$PORT` when set (`still dev`
+  and `still export` set it), otherwise on `port`. With neither, or when the
+  server can't start, it panics.
+- `still::mount_static(app, files, not_found: Handler?)` serves the embed for
+  every unmatched GET/HEAD; `/` and directories resolve to `index.html`. An
+  embed holding one directory (`embed::fs(["public"])`) is served from that
+  directory, so there's no `.sub()` or path to repeat. `not_found` renders
+  404s (see `examples/site`).
+- `still::page(response, html)` replies with a full HTML page;
+  `still::exporting()` is true under `still export`.
 
 ## Hypermedia pages: `still/html` + `still/datastar`
 
 Components are plain Ard functions returning `html::Html`. The full page and
-every patch render through the same functions, and `html::text` escapes, so
+every patch render through the same functions, and text is escaped, so
 markup can't be injected by data.
+
+Elements take only optional named arguments: `children`, `text` (escaped,
+before `children`), `id`, `class`, `attrs` for anything else, plus
+element-specific ones (`a(href:)`, `img(src:, alt:)`,
+`input(type_:, name:, value:, placeholder:, checked:, disabled:, autocomplete:)`,
+`button(type_:, disabled:)`, `label(for_:)`, `option(value:, selected:)`,
+`select_(name:)`, `form(action:, method:)`, `link(rel:, href:, type_:)`,
+`meta(name:, content:)`, `script(src:, type_:)`). Boolean attributes are
+rendered only when true. `h::el(tag, ...)` covers any other element;
+`h::attr`, `h::flag`, `h::aria` and the Datastar helpers build `attrs`.
 
 ```ard
 use still/datastar as ds
 use still/html as h
 
 fn todo_item(todo: todos::Todo) h::Html {
-  h::li([h::id("todo-{todo.id}")], [
-    h::span([], [h::text(todo.title)]),
-    h::button([ds::on("click", ds::delete("/todos/{todo.id}"))], [h::text("×")]),
+  h::li(id: "todo-{todo.id}", class: "item", children: [
+    h::input(type_: "checkbox", checked: todo.done, attrs: [
+      ds::on("change", ds::post("/todos/{todo.id}/toggle")),
+    ]),
+    h::span(text: todo.title),
+    h::button(text: "×", attrs: [ds::on("click", ds::delete("/todos/{todo.id}"))]),
   ])
 }
 
@@ -50,7 +95,7 @@ app.delete("/todos/:id", fn(request, response) {
 
 app.post("/todos", fn(request, response) {
   response.sse(fn(stream) {                          // several: an event stream
-    ds::patch(stream, h::fragment([todo_list(todos::list()), stats(todos::stats())]))
+    ds::patch_elements(stream, h::fragment([todo_list(todos::list()), stats(todos::stats())]))
     ds::patch_signals(stream, ["title": ""])
   })
 })
@@ -60,10 +105,16 @@ app.post("/todos", fn(request, response) {
   (no CDN; `ds::client()` is its script tag).
 - `ds::read_signals(request, &mut target)` decodes the page's signals (query
   string for GET/DELETE, body otherwise).
-- `ds::respond*` for one-shot replies; `ds::patch*` / `ds::remove` /
-  `ds::patch_signals` on a Dram event stream.
+- One-shot replies: `ds::respond(response, html, selector:, mode:)`,
+  `respond_signals`, `respond_nothing`. On a Dram event stream:
+  `ds::patch_elements(stream, html, selector:, mode:)`,
+  `remove_elements(stream, selector)`, `patch_signals(stream, value)`.
+  `selector` and `mode` (`ds::Mode`, default `outer`) are optional.
+- `ds::signals(initial)` declares signals from any JSON-encodable value
+  (a map, or a struct for mixed types).
 - Attribute helpers: `on`, `bind`, `signals`, `text`, `show`, `class`, `attr`,
-  `init`, `indicator`; action helpers `get`, `post`, `put`, `delete`.
+  `init`, `effect`, `indicator`; actions `get`, `post`, `put`, `patch`,
+  `delete` (each returns the `@verb('url')` expression).
 
 ## Live updates: `still/live`
 
@@ -81,7 +132,7 @@ fn remove(id: Int) { ...; changes.publish() }
 // pages.ard
 app.get("/todos/live", fn(request, response) {
   live::stream(request, response, todos::changes, fn(events) {
-    ds::patch(events, stats(todos::stats())) and
+    ds::patch_elements(events, stats(todos::stats())) and
       ds::patch_signals(events, ["_rev": todos::changes.revision()])
   })
 })
@@ -89,10 +140,10 @@ app.get("/todos/live", fn(request, response) {
 
 ```ard
 // the page opens the stream, and re-fetches its own filtered list per revision
-h::main_([
+h::main(attrs: [
   ds::init(ds::get("/todos/live")),
   ds::effect("$_rev && @get('/search')"),
-], ...)
+], children: [...])
 ```
 
 ### Typed subscriptions for client code
@@ -155,7 +206,7 @@ via [goldmark](https://github.com/yuin/goldmark) (`markdown::render` →
 module from Ard through still's `go.mod`; apps need no Go setup.
 
 `examples/site` is a small blog: embedded Markdown posts, tag pages, RSS, a
-custom 404 (`serve_static(app, public, "public", pages::not_found)`), and a
+custom 404 (`mount_static(app, public, not_found: pages::not_found)`), and a
 client-side filter. `examples/site/e2e/static.mjs` passes against both the
 binary and the exported folder served by `python3 -m http.server`.
 
@@ -220,8 +271,8 @@ Go (`ffi/rpcargs`) and then decodes it with `encoding/json` as before.
 ./bin/still gen examples/todos                 # just regenerate the RPC layer
 ```
 
-The app's entry point is `main.ard`; it should listen on
-`still::port(fallback)` (reads `$PORT`).
+The app's entry point is `main.ard`; it should start with
+`still::listen(app, port)`, which honors the `$PORT` that `still` sets.
 
 `still dev` runs a proxy on `--port` (default 3000) in front of the app:
 
@@ -231,7 +282,7 @@ The app's entry point is `main.ard`; it should listen on
   browser never sees a refused connection. Path dependencies in `ard.toml`
   (e.g. still and dram themselves) are watched too.
 - `public/` changes only reload the browser: under `still dev` the app reads
-  `serve_static`'s directory from disk (`STILL_DEV_ROOT`).
+  `mount_static`'s directory from disk (`STILL_DEV_ROOT`).
 - An injected script reloads full pages after each build (Datastar patches
   are left alone). Build failures, including rpc type errors, are shown in
   the browser until fixed.
@@ -282,6 +333,10 @@ cd examples/todos && tsc -p .
   (goldmark from still), with no FFI glue.
 - `if` can't initialize a `let` (it works as a function's tail); use `match`. Bytes to text is
   `Str::from([Byte])`.
+- Nullable parameters make good optional named arguments: callers can omit
+  any of them, pass them in any order, and pass plain values (auto-wrapped).
+  `select`, `type` and `for` are keywords even as argument labels, hence
+  `h::select_`, `type_:` and `for_:`; `main` is not.
 - Argument structs give every field a `?` type, so generated code needs no zero
   values; required arguments are checked before decoding.
 - `encoding/json` alone can't decode RPC input strictly: Ard's
@@ -297,6 +352,8 @@ cd examples/todos && tsc -p .
 ## Not built yet
 
 - Multi-instance hubs (Postgres LISTEN/NOTIFY or Redis behind `live::Hub`).
-- Static prerendering of pages at build time.
-- Vite/SPA integration, streaming (SSE) procedures, generic struct types,
-  dependency types as parameters.
+- Vite/SPA integration, generic struct types, dependency types as
+  parameters.
+
+(Static export and streaming procedures are built: see `still export` and
+`live::Watch` above.)

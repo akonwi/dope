@@ -36,7 +36,7 @@ fn register(app: &mut dram::App) {
   app.get("/tags/:tag", fn(request: dram::Request, response: &mut dram::Response) {
     let tag = request.param("tag").or("")
     still::page(response, layout("Tagged “{tag}”", [], [
-      h::h1([], [h::text("Tagged “{tag}”")]),
+      h::h1(text: "Tagged “{tag}”"),
       post_list(content::tagged(tag), false),
     ]))
   })
@@ -48,8 +48,8 @@ fn register(app: &mut dram::App) {
 
 fn not_found(request: dram::Request, response: &mut dram::Response) {
   still::page(response, layout("Not found", [], [
-    h::h1([], [h::text("Not found")]),
-    h::p([], [h::text("Nothing lives at {request.path}. "), h::a([h::href("/")], [h::text("Go home")])]),
+    h::h1(text: "Not found"),
+    h::p(text: "Nothing lives at {request.path}. ", children: [h::a(href: "/", text: "Go home")]),
   ]))
 }
 
@@ -62,21 +62,21 @@ fn layout(title: Str, head: [h::Html], body: [h::Html]) h::Html {
   }
   let head_nodes = &mut List::new<h::Html>()
   head_nodes.push(h::stylesheet("/style.css"))
-  head_nodes.push(h::link([h::rel("icon"), h::href("/favicon.svg")]))
-  head_nodes.push(h::link([h::rel("alternate"), h::attr("type", "application/rss+xml"), h::href("/feed.xml")]))
+  head_nodes.push(h::link(rel: "icon", href: "/favicon.svg"))
+  head_nodes.push(h::link(rel: "alternate", type_: "application/rss+xml", href: "/feed.xml"))
   for node in head {
     head_nodes.push(node)
   }
-  h::document(full_title, head_nodes.*, [
-    h::header([], [
-      h::div([h::class("wrap")], [
-        h::a([h::class("brand"), h::href("/")], [h::img([h::src("/favicon.svg"), h::attr("alt", "")]), h::text(SITE_TITLE)]),
-        h::a([h::href("/about")], [h::text("About")]),
-        h::a([h::href("/feed.xml")], [h::text("RSS")]),
+  h::document(full_title, head: head_nodes.*, body: [
+    h::header(children: [
+      h::div(class: "wrap", children: [
+        h::a(class: "brand", href: "/", children: [h::img(src: "/favicon.svg", alt: ""), h::text(SITE_TITLE)]),
+        h::a(href: "/about", text: "About"),
+        h::a(href: "/feed.xml", text: "RSS"),
       ]),
     ]),
-    h::main_([h::class("wrap")], body),
-    h::footer([], [h::div([h::class("wrap")], [h::text("Built with still: one Ard binary, or a folder of static files.")])]),
+    h::main(class: "wrap", children: body),
+    h::footer(children: [h::div(class: "wrap", text: "Built with still: one Ard binary, or a folder of static files.")]),
   ])
 }
 
@@ -84,46 +84,44 @@ fn home(posts: [content::Post]) h::Html {
   // Datastar is used for client-side filtering only, so the page works on a
   // static host.
   layout(SITE_TITLE, [ds::client()], [
-    h::div([ds::signals("{{q: ''}}")], [
-      h::h1([], [h::text("Notes")]),
-      h::input([h::input_type("search"), h::placeholder("Filter posts"), h::aria("label", "Filter posts"), ds::bind("q")]),
+    h::div(attrs: [ds::signals(["q": ""])], children: [
+      h::h1(text: "Notes"),
+      h::input(type_: "search", placeholder: "Filter posts", attrs: [h::aria("label", "Filter posts"), ds::bind("q")]),
       post_list(posts, true),
     ]),
   ])
 }
 
 fn post_list(posts: [content::Post], filterable: Bool) h::Html {
-  h::ul([h::class("posts")], [h::each(posts, fn(post: content::Post) h::Html {
+  h::ul(class: "posts", children: [h::each(posts, fn(post: content::Post) h::Html {
     let filter = match filterable {
       true => ds::show("$q === '' || {js_string(search_text(post))}.includes($q.toLowerCase())"),
       false => h::none(),
     }
-    h::li([filter], [
-      h::h2([], [h::a([h::href("/posts/{post.slug}")], [h::text(post.title)])]),
-      h::p([h::class("summary")], [h::text(post.summary)]),
+    h::li(attrs: [filter], children: [
+      h::h2(children: [h::a(href: "/posts/{post.slug}", text: post.title)]),
+      h::p(class: "summary", text: post.summary),
       post_meta(post),
     ])
   })])
 }
 
 fn post_meta(post: content::Post) h::Html {
-  h::div([h::class("meta")], [
-    h::text(post.date),
-    h::text(" · "),
-    h::span([h::class("tags")], [h::each(post.tags, fn(tag: Str) h::Html {
-      h::a([h::href("/tags/{tag}")], [h::text("#{tag}")])
+  h::div(class: "meta", text: "{post.date} · ", children: [
+    h::span(class: "tags", children: [h::each(post.tags, fn(tag: Str) h::Html {
+      h::a(href: "/tags/{tag}", text: "#{tag}")
     })]),
   ])
 }
 
 fn post_page(post: content::Post) h::Html {
-  layout(post.title, [h::meta([h::name("description"), h::attr("content", post.summary)])], [
-    h::article([], [
-      h::h1([], [h::text(post.title)]),
+  layout(post.title, [h::meta(name: "description", content: post.summary)], [
+    h::article(children: [
+      h::h1(text: post.title),
       post_meta(post),
       markdown::render(post.body),
     ]),
-    h::p([], [h::a([h::href("/")], [h::text("← All notes")])]),
+    h::p(children: [h::a(href: "/", text: "← All notes")]),
   ])
 }
 

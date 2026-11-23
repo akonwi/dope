@@ -8,12 +8,24 @@ use go:strconv
 use go:strings
 use go:github.com/akonwi/still/ffi/rpcargs
 
-/// The port to listen on: `$PORT` when set, otherwise `fallback`.
-/// `still dev` uses this to run the app behind its reload proxy.
-fn port(fallback: Int) Int {
-  match strconv::Atoi(os::Getenv("PORT")) {
-    ok(value) => value,
-    err => fallback,
+/// Start serving `app`. Listens on `$PORT` when set (`still dev`, `export`
+/// and most hosts set it), otherwise on `port`. Panics when neither is given
+/// or the server can't start.
+fn listen(app: &mut dram::App, port: Int?) {
+  let env = os::Getenv("PORT")
+  let chosen = match env == "" {
+    true => match port {
+      fallback => fallback,
+      _ => panic("still::listen: no port; pass one or set $PORT"),
+    },
+    false => match strconv::Atoi(env) {
+      ok(value) => value,
+      err => panic("still::listen: $PORT is not a number: {env}"),
+    },
+  }
+  match app.listen(port: chosen) {
+    ok => (),
+    err(message) => panic("still::listen: port {chosen}: {message}"),
   }
 }
 
@@ -23,22 +35,27 @@ fn dev_root() Str? {
   if root == "" { Maybe::new() } else { Maybe::new(root) }
 }
 
-/// Serve files for every request that no route matched. `/` and directory
-/// paths resolve to their `index.html`.
+/// Serve embedded files for every request that no route matched. `/` and
+/// directory paths resolve to their `index.html`.
 ///
-/// `files` is the embedded copy of the package directory `dir`, e.g.
-/// `embed::fs(["public"]).sub("public")` with `dir: "public"`. Under
-/// `still dev` files are read from `dir` on disk instead, so edits show up
-/// without a rebuild.
+/// Pass the embed directly: `still::mount_static(app, embed::fs(["public"]))`.
+/// When the embed holds a single top-level directory, its contents are served
+/// at `/`. Under `still dev` they are read from disk instead, so edits show
+/// up without a rebuild.
 ///
 /// `not_found` renders responses for paths that are neither routes nor files.
-fn serve_static(app: &mut dram::App, files: embed::FS, dir: Str, not_found: dram::Handler?) {
+fn mount_static(app: &mut dram::App, files: embed::FS, not_found: dram::Handler?) {
+  let dir = single_dir(files)
+  let served = match dir == "" {
+    true => files,
+    false => files.sub(dir).expect("embedded directory"),
+  }
   let disk_dir = dev_root().map(fn(root) { path::Join(root, dir) })
   app.not_found(fn(request: dram::Request, response: &mut dram::Response) {
     if request.method == "GET" or request.method == "HEAD" {
       let found = match disk_dir {
         root => resolve_disk(root, request.path),
-        _ => resolve_static(files, request.path),
+        _ => resolve_static(served, request.path),
       }
       match found {
         ok(file) => response.data(200, file.content_type, file.body),
@@ -48,6 +65,22 @@ fn serve_static(app: &mut dram::App, files: embed::FS, dir: Str, not_found: dram
       missing(request, response, not_found)
     }
   })
+}
+
+/// The name of the embed's only top-level entry when it is a directory,
+/// otherwise "".
+private fn single_dir(files: embed::FS) Str {
+  let entries = files.read_dir(".").or([])
+  match entries.size() == 1 {
+    true => {
+      let entry = entries.at(0).expect("one entry")
+      match entry.is_dir {
+        true => entry.name,
+        false => "",
+      }
+    },
+    false => "",
+  }
 }
 
 private fn missing(request: dram::Request, response: &mut dram::Response, handler: dram::Handler?) {

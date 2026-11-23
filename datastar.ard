@@ -33,22 +33,24 @@ fn mount(app: &mut dram::App) {
 
 /// The script tag that loads the bundled Datastar client.
 fn client() html::Html {
-  html::script([html::input_type("module"), html::src("/_still/datastar.js")], [])
+  html::script(type_: "module", src: "/_still/datastar.js")
 }
 
 // One-shot responses. Datastar applies a text/html reply as an element patch,
 // so handlers that change one thing need no event stream.
 
-/// Reply with elements to morph into the page by their ids.
-fn respond(response: &mut dram::Response, content: html::Html) {
+/// Reply with elements to morph into the page by their ids, or patched at
+/// `selector` using `mode` (default `Mode::outer`).
+fn respond(response: &mut dram::Response, content: html::Html, selector: Str?, mode: Mode?) {
+  match selector {
+    target => response.headers.set("datastar-selector", target),
+    _ => (),
+  }
+  match mode {
+    how => response.headers.set("datastar-mode", mode_name(how)),
+    _ => (),
+  }
   response.data(200, "text/html; charset=utf-8", content.value.bytes())
-}
-
-/// Reply with elements patched at `selector` using `mode`.
-fn respond_at(response: &mut dram::Response, selector: Str, mode: Mode, content: html::Html) {
-  response.headers.set("datastar-selector", selector)
-  response.headers.set("datastar-mode", mode_name(mode))
-  respond(response, content)
 }
 
 /// Reply with signals to merge into the page's signal store.
@@ -63,18 +65,18 @@ fn respond_nothing(response: &mut dram::Response) {
 
 // Event streams, for several patches or long-lived updates.
 
-/// Morph elements into the page by their ids. Returns false once the client
-/// has gone away.
-fn patch(stream: &mut dram::EventStream, content: html::Html) Bool {
-  stream.send(data: prefix_lines("elements", content.value), event: "datastar-patch-elements")
-}
-
-/// Patch elements at `selector` using `mode`.
-fn patch_at(stream: &mut dram::EventStream, selector: Str, mode: Mode, content: html::Html) Bool {
+/// Morph elements into the page by their ids, or patch them at `selector`
+/// using `mode` (default `Mode::outer`). Returns false once the client has
+/// gone away.
+fn patch_elements(stream: &mut dram::EventStream, content: html::Html, selector: Str?, mode: Mode?) Bool {
   let lines = &mut List::new<Str>()
-  lines.push("selector {selector}")
-  if mode != Mode::outer {
-    lines.push("mode {mode_name(mode)}")
+  match selector {
+    target => lines.push("selector {target}"),
+    _ => (),
+  }
+  let how = mode.or(Mode::outer)
+  if how != Mode::outer {
+    lines.push("mode {mode_name(how)}")
   }
   if content.value != "" {
     lines.push(prefix_lines("elements", content.value))
@@ -83,8 +85,8 @@ fn patch_at(stream: &mut dram::EventStream, selector: Str, mode: Mode, content: 
 }
 
 /// Remove the elements matching `selector`.
-fn remove(stream: &mut dram::EventStream, selector: Str) Bool {
-  patch_at(stream, selector, Mode::remove, html::empty())
+fn remove_elements(stream: &mut dram::EventStream, selector: Str) Bool {
+  patch_elements(stream, html::empty(), selector: selector, mode: Mode::remove)
 }
 
 /// Merge `signals` (anything JSON-encodable) into the page's signal store.
@@ -126,7 +128,12 @@ fn is_datastar(request: dram::Request) Bool {
 
 fn on(event: Str, expression: Str) html::Attr { html::attr("data-on:{event}", expression) }
 fn bind(signal: Str) html::Attr { html::flag("data-bind:{signal}") }
-fn signals(json_object: Str) html::Attr { html::attr("data-signals", json_object) }
+/// Declare signals with their initial values: anything JSON-encodable, e.g.
+/// `ds::signals(["query": ""])` or a struct.
+fn signals(initial: Any) html::Attr {
+  let encoded = json::Marshal(initial).expect("signals must be JSON-encodable")
+  html::attr("data-signals", Str::from(encoded))
+}
 fn text(expression: Str) html::Attr { html::attr("data-text", expression) }
 fn show(expression: Str) html::Attr { html::attr("data-show", expression) }
 fn class(name: Str, expression: Str) html::Attr { html::attr("data-class:{name}", expression) }
@@ -140,5 +147,5 @@ fn indicator(signal: Str) html::Attr { html::flag("data-indicator:{signal}") }
 fn get(url: Str) Str { "@get('{url}')" }
 fn post(url: Str) Str { "@post('{url}')" }
 fn put(url: Str) Str { "@put('{url}')" }
-fn patch_action(url: Str) Str { "@patch('{url}')" }
+fn patch(url: Str) Str { "@patch('{url}')" }
 fn delete(url: Str) Str { "@delete('{url}')" }

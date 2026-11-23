@@ -62,6 +62,6 @@ fn to_html(markdown: Str) Str!Str {
 fn render(markdown: Str) html::Html {
   match to_html(markdown) {
     ok(markup) => html::raw(markup),
-    err(message) => html::p([html::class("markdown-error")], [html::text(message)]),
+    err(message) => html::p(class: "markdown-error", text: message),
   }
 }

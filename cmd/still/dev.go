@@ -190,7 +190,7 @@ func (s *devServer) startChildEnv(binary string, port int, env ...string) error 
 	}
 	cmd.Process.Kill()
 	<-exited
-	return fmt.Errorf("app did not listen on $PORT (%d) within 10s; use still::port() in app.listen", port)
+	return fmt.Errorf("app did not listen on $PORT (%d) within 10s; use still::listen(app)", port)
 }
 
 func (s *devServer) isChild(cmd *exec.Cmd) bool {
