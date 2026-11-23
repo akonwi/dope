@@ -250,14 +250,26 @@ binary and the exported folder served by `python3 -m http.server`.
 | `T?` | value or `null` | `T \| null` |
 | `#json(omit: none)` field | absent when none | `field?: T` |
 | struct | object (honors `#json`) | `interface` |
+| generic struct `Page<Todo>` | object | `interface Page<T>`, used as `Page<Todo>` |
 | enum | integer discriminant | `0 \| 1 \| 2` + a `const` name map |
-| union (output only) | active member, untagged | `A \| B` |
+| union | not supported: use a struct with a kind field | |
 | fn returning `T!E` | `{"ok": T}` or `{"err": E}` | `{ ok: T } \| { err: E }` (narrowable) |
 | fn returning `T` / `Void` | `{"ok": T}` / `{"ok": null}` | `Promise<T>` / `Promise<void>` |
 
 Arguments are sent by name: `todos.toggle({ id: 3 })`. Parameters typed
 `dram::Request` or `&mut dram::Response` are injected, not sent. Domain errors
 are values in `err`.
+
+Types may come from dependency packages, as parameters too: gen/rpc.ard
+imports them by the name `ard.toml` gives the package (`use geometry/units`).
+A type from a package the app doesn't depend on directly (e.g. reached
+through a dependency's type alias) can still be returned, but not taken.
+
+Unions can't cross the wire, as parameters or results. That's deliberate:
+a struct with a kind field (an enum) and the fields every kind needs says
+the same thing with less machinery and a plainer client API.
+`examples/todos/rpc/shapes.ard` shows the alternative, a generic `Page<T>`,
+and dependency types, checked by `e2e/types.mjs` and `e2e/types.check.ts`.
 
 ### Bad input
 
@@ -271,6 +283,7 @@ what was expected, and the client throws `RpcError` with `status` and `path`:
 {"todo":{"title":"a"}}                       todo.priority: missing field
 {"todo":{"title":null,"priority":1}}         todo.title: expected Str, got null
 {"todos":[{…},{"title":"b","priority":"x"}]} todos[1].priority: expected Priority (0, 1 or 2), got string
+{"shapes":{"items":[{…,"size":"2"}]}}         shapes.items[0].size: expected Float64, got string
 {}                                           missing argument: todo
 {bad                                         malformed JSON: invalid character 'b' …
 ```
@@ -330,13 +343,15 @@ Browser tests (Playwright + Chromium), with the app on :8091:
 bun --cwd /path/with/playwright ~/code/still/examples/todos/e2e/browser.mjs  # app behavior
 bun --cwd /path/with/playwright ~/code/still/examples/todos/e2e/live.mjs     # live updates across tabs
 bun --cwd /path/with/playwright ~/code/still/examples/todos/e2e/dev.mjs      # still dev loop
+bun --cwd /path/with/playwright ~/code/still/examples/todos/e2e/decoding.mjs # argument checking
+bun --cwd /path/with/playwright ~/code/still/examples/todos/e2e/types.mjs    # generics, dependency types
 ```
 
 `dev.mjs` edits `pages.ard` and `public/style.css` (restoring them) and
 expects `still dev` to be running.
 
-Type-check the frontend against the generated types (`examples/todos/tsconfig.json`
-maps `/_still/rpc.js` to `gen/client/rpc.d.ts`):
+Type-check the frontend and `e2e/*.check.ts` against the generated types
+(`examples/todos/tsconfig.json` maps `/_still/rpc.js` to `gen/client/rpc.d.ts`):
 
 ```sh
 cd examples/todos && tsc -p .
@@ -351,12 +366,19 @@ cd examples/todos && tsc -p .
   imports the generated code) can check.
 - AIR lists closures as module functions (`anon_func_*`); the checker's public
   symbol table filters them out.
-- Dependency modules lower under `_pkg_<hash>/<name>`, so generated Ard cannot
-  name dependency types yet (rejected for parameters; fine in outputs).
+- Dependency modules lower under `_pkg_<hash>/<name>`;
+  `checker.ProjectInfo.ImportPath` maps them back to the path the app
+  imports them by (`geometry/units`). Transitive dependencies have none.
+- AIR gives each generic struct instance (`Page<Circle>`) concrete fields,
+  with `Generic` pointing at the definition, whose fields use type
+  parameters (good for `interface Page<T>`). Struct fields come in name
+  order, not declaration order.
 - `air.Module.Types` is incomplete (root module, enums); select types by
   `TypeInfo.ModulePath` instead. Draft issue: `/tmp/ardsig/issue-draft.md`.
-- Ard unions and `Result` values encode but don't decode, so they're rejected
-  as parameters. Enums encode as integers.
+- Ard unions and `Result` values encode but don't decode. Enums encode as
+  integers. A union encodes as its active member alone, untagged, so a
+  client can't tell members apart; tagging them would need a still-side
+  encoder (or a `#json(tag: …)` in Ard), one reason unions are left out.
 - `Str` has no ordering operators; use `strings::Compare`.
 - Ard's channels and `select` (incl. `time::After` and a Go context's
   `Done()`) are enough for a pub/sub hub with no Go glue.
@@ -387,8 +409,9 @@ cd examples/todos && tsc -p .
 ## Not built yet
 
 - Multi-instance hubs (Postgres LISTEN/NOTIFY or Redis behind `live::Hub`).
-- Vite/SPA integration, generic struct types, dependency types as
-  parameters.
+- Vite/SPA integration.
+- Unions (left out on purpose, see above) and enums by name (they stay
+  integers).
 
 (Static export and streaming procedures are built: see `still export` and
 `live::Watch` above.)

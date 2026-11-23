@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/akonwi/ard/air"
 	"github.com/akonwi/still/ffi/rpcargs"
@@ -18,6 +19,7 @@ func buildSchema(m *model) rpcargs.Schema {
 			args = append(args, rpcargs.Arg{Name: prm.Name, Type: schemaType(m, &s, prm.Type)})
 		}
 		s.Procedures[p.Route()] = args
+
 	}
 	if len(s.Types) == 0 {
 		s.Types = nil
@@ -26,11 +28,14 @@ func buildSchema(m *model) rpcargs.Schema {
 }
 
 func schemaJSON(m *model) string {
-	raw, err := json.Marshal(buildSchema(m))
-	if err != nil {
+	var out strings.Builder
+	enc := json.NewEncoder(&out)
+	// Keep Page<Todo> readable in gen/rpc.ard.
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(buildSchema(m)); err != nil {
 		panic(fmt.Sprintf("still: encoding rpc schema: %v", err))
 	}
-	return string(raw)
+	return strings.TrimSuffix(out.String(), "\n")
 }
 
 // schemaType mirrors model.checkWire for inputs, which has already rejected
@@ -63,7 +68,7 @@ func schemaType(m *model, s *rpcargs.Schema, id air.TypeID) rpcargs.Type {
 		elem := schemaType(m, s, t.Elem)
 		return rpcargs.Type{Kind: rpcargs.KindMaybe, Elem: &elem}
 	case air.TypeEnum:
-		ref := t.ModulePath + "::" + t.Name
+		ref := typeKey(m, id)
 		if _, ok := s.Types[ref]; !ok {
 			named := rpcargs.Named{Name: t.Name, Enum: true, Open: t.EnumOpen}
 			for _, v := range t.Variants {
@@ -73,7 +78,7 @@ func schemaType(m *model, s *rpcargs.Schema, id air.TypeID) rpcargs.Type {
 		}
 		return rpcargs.Type{Kind: rpcargs.KindRef, Ref: ref}
 	case air.TypeStruct:
-		ref := t.ModulePath + "::" + t.Name
+		ref := typeKey(m, id)
 		if _, ok := s.Types[ref]; !ok {
 			// Register before visiting fields so recursive structs terminate.
 			s.Types[ref] = rpcargs.Named{Name: t.Name}
@@ -82,15 +87,36 @@ func schemaType(m *model, s *rpcargs.Schema, id air.TypeID) rpcargs.Type {
 				if f.JSON.Skip {
 					continue
 				}
-				key := f.Name
-				if f.JSON.HasName {
-					key = f.JSON.Name
-				}
-				named.Fields = append(named.Fields, rpcargs.Field{JSON: key, Type: schemaType(m, s, f.Type)})
+				named.Fields = append(named.Fields, rpcargs.Field{JSON: jsonKey(f), Type: schemaType(m, s, f.Type)})
 			}
 			s.Types[ref] = named
 		}
 		return rpcargs.Type{Kind: rpcargs.KindRef, Ref: ref}
 	}
 	panic(fmt.Sprintf("still: no rpc schema for type kind %d", t.Kind))
+}
+
+// typeKey identifies a type in Schema.Types: its module path and name, with
+// a generic struct's type arguments spelled out the same way, e.g.
+// "shop/rpc/orders::Page<shop/rpc/orders::Line>".
+func typeKey(m *model, id air.TypeID) string {
+	t := m.T(id)
+	switch t.Kind {
+	case air.TypeList:
+		return "[" + typeKey(m, t.Elem) + "]"
+	case air.TypeMap:
+		return "[" + typeKey(m, t.Key) + ": " + typeKey(m, t.Value) + "]"
+	case air.TypeMaybe:
+		return typeKey(m, t.Elem) + "?"
+	case air.TypeStruct, air.TypeEnum:
+		if t.Generic != air.NoType {
+			args := make([]string, len(t.GenericArgs))
+			for i, arg := range t.GenericArgs {
+				args[i] = typeKey(m, arg)
+			}
+			return t.ModulePath + "::" + m.T(t.Generic).Name + "<" + strings.Join(args, ", ") + ">"
+		}
+		return t.ModulePath + "::" + t.Name
+	}
+	return t.Name
 }

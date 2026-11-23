@@ -4,3 +4,4 @@ ard = ">= 0.48.0"
 [dependencies]
 still = { path = "../.." }
 dram = { path = "../../../dram" }
+geometry = { path = "../geometry" }

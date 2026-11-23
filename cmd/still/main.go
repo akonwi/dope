@@ -143,11 +143,11 @@ func generate(a *app, diag io.Writer) (int, error) {
 	if len(a.RPCModules) == 0 {
 		return 0, nil
 	}
-	prog, modules, err := loadRPC(a, diag)
+	l, err := loadRPC(a, diag)
 	if err != nil {
 		return 0, err
 	}
-	m, err := buildModel(a, prog, modules)
+	m, err := buildModel(a, l)
 	if err != nil {
 		return 0, err
 	}

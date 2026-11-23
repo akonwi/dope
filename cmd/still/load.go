@@ -57,9 +57,19 @@ func findApp(dir string) (*app, error) {
 	return a, nil
 }
 
+// loaded is an app's rpc modules, checked and lowered.
+type loaded struct {
+	Prog *air.Program
+	// Modules maps a module path to its checked module.
+	Modules map[string]checker.Module
+	// Project resolves dependency module paths ("_pkg_<hash>/...") to the
+	// paths the app imports them by.
+	Project *checker.ProjectInfo
+}
+
 // loadRPC type-checks every rpc module through a synthetic entry program and
 // lowers them to AIR, the compiler's typed, backend-neutral representation.
-func loadRPC(a *app, diag io.Writer) (*air.Program, map[string]checker.Module, error) {
+func loadRPC(a *app, diag io.Writer) (*loaded, error) {
 	var src strings.Builder
 	for i, path := range a.RPCModules {
 		fmt.Fprintf(&src, "use %s as still_rpc_%d\n", path, i)
@@ -70,15 +80,15 @@ func loadRPC(a *app, diag io.Writer) (*air.Program, map[string]checker.Module, e
 	parsed := parse.Parse([]byte(src.String()), entryPath)
 	if len(parsed.Errors) > 0 {
 		_ = diagnostics.RenderParseErrors(diag, entryPath, parsed.Errors)
-		return nil, nil, fmt.Errorf("internal: synthetic entry did not parse")
+		return nil, fmt.Errorf("internal: synthetic entry did not parse")
 	}
 
 	resolver, err := checker.NewModuleResolverWithOptions(a.Dir, checker.BuildOptions{})
 	if err != nil {
-		return nil, nil, fmt.Errorf("initialize module resolver: %w", err)
+		return nil, fmt.Errorf("initialize module resolver: %w", err)
 	}
 	if err := checker.VerifyDependencies(a.Dir); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	project := resolver.GetProjectInfo()
 	goResolver := checker.NewGoPackagesResolver(project.RootPath, project.Go.BuildTags)
@@ -90,7 +100,7 @@ func loadRPC(a *app, diag io.Writer) (*air.Program, map[string]checker.Module, e
 	if c.HasErrors() {
 		cwd, _ := os.Getwd()
 		_ = diagnostics.RenderRelative(diag, c.Diagnostics(), project.RootPath, cwd)
-		return nil, nil, diagnostics.AlreadyReported(fmt.Errorf("type errors"))
+		return nil, diagnostics.AlreadyReported(fmt.Errorf("type errors"))
 	}
 
 	byPath := map[string]checker.Module{}
@@ -101,12 +111,15 @@ func loadRPC(a *app, diag io.Writer) (*air.Program, map[string]checker.Module, e
 	for _, path := range a.RPCModules {
 		module, ok := byPath[path]
 		if !ok {
-			return nil, nil, fmt.Errorf("internal: rpc module %s was not loaded", path)
+			return nil, fmt.Errorf("internal: rpc module %s was not loaded", path)
 		}
 		roots = append(roots, module)
 	}
 	// Lowering each rpc module as a root declares all of its public
 	// functions, not only those some entry program happens to call.
 	prog, err := air.LowerModulesWithOptions(roots, air.LowerOptions{})
-	return prog, byPath, err
+	if err != nil {
+		return nil, err
+	}
+	return &loaded{Prog: prog, Modules: byPath, Project: project}, nil
 }

@@ -16,12 +16,23 @@ type tsGen struct {
 func generateClient(m *model) (js string, dts string, err error) {
 	g := &tsGen{m: m, names: map[air.TypeID]string{}}
 	named := m.namedTypes()
+	// The app's own types keep their names when a dependency's type has
+	// the same one; the later of two clashing types is prefixed by its
+	// module, e.g. GeoPoint.
+	ordered := make([]air.TypeID, 0, len(named))
+	for _, dependency := range []bool{false, true} {
+		for _, id := range named {
+			if strings.HasPrefix(m.T(id).ModulePath, "_pkg_") == dependency {
+				ordered = append(ordered, id)
+			}
+		}
+	}
 	used := map[string]air.TypeID{}
-	for _, id := range named {
+	for _, id := range ordered {
 		t := m.T(id)
 		name := t.Name
 		if other, clash := used[name]; clash && other != id {
-			name = pascal(strings.ReplaceAll(t.ModulePath, "/", "_")) + t.Name
+			name = pascal(strings.ReplaceAll(m.displayModule(t.ModulePath), "/", "_")) + t.Name
 		}
 		if other, clash := used[name]; clash && other != id {
 			return "", "", fmt.Errorf("two wire types are both named %s", name)
@@ -180,7 +191,11 @@ func (g *tsGen) declare(d, j *strings.Builder, id air.TypeID) {
 	name := g.names[id]
 	switch t.Kind {
 	case air.TypeStruct:
-		fmt.Fprintf(d, "export interface %s {\n", name)
+		if len(t.TypeParams) > 0 {
+			fmt.Fprintf(d, "export interface %s<%s> {\n", name, strings.Join(t.TypeParams, ", "))
+		} else {
+			fmt.Fprintf(d, "export interface %s {\n", name)
+		}
 		for _, f := range t.Fields {
 			if f.JSON.Skip {
 				continue
@@ -211,12 +226,6 @@ func (g *tsGen) declare(d, j *strings.Builder, id air.TypeID) {
 		d.WriteString("};\n")
 		j.WriteString("});\n\n")
 		fmt.Fprintf(d, "export type %s = %s;\n\n", name, strings.Join(values, " | "))
-	case air.TypeUnion:
-		members := []string{}
-		for _, member := range t.Members {
-			members = append(members, g.expr(member.Type))
-		}
-		fmt.Fprintf(d, "/** Ard union; values are sent untagged. */\nexport type %s = %s;\n\n", name, strings.Join(members, " | "))
 	}
 }
 
@@ -246,7 +255,16 @@ func (g *tsGen) expr(id air.TypeID) string {
 	case air.TypeResult:
 		// A Result nested inside a value is encoded untagged.
 		return g.expr(t.Value) + " | " + g.expr(t.Error)
-	case air.TypeStruct, air.TypeEnum, air.TypeUnion:
+	case air.TypeParam:
+		return t.Name
+	case air.TypeStruct, air.TypeEnum:
+		if t.Generic != air.NoType {
+			args := make([]string, len(t.GenericArgs))
+			for i, arg := range t.GenericArgs {
+				args[i] = g.expr(arg)
+			}
+			return g.names[t.Generic] + "<" + strings.Join(args, ", ") + ">"
+		}
 		return g.names[id]
 	}
 	return "unknown"

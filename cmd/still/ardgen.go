@@ -125,8 +125,19 @@ func (g *ardGen) typeExpr(id air.TypeID) string {
 		return "[" + g.typeExpr(t.Key) + ": " + g.typeExpr(t.Value) + "]"
 	case air.TypeMaybe:
 		return g.typeExpr(t.Elem) + "?"
-	case air.TypeStruct, air.TypeEnum, air.TypeUnion:
-		return g.alias(t.ModulePath) + "::" + t.Name
+	case air.TypeStruct, air.TypeEnum:
+		module, ok := g.m.importPath(t.ModulePath)
+		if !ok {
+			panic(fmt.Sprintf("still: %s cannot be imported; model.checkWire should have rejected it", t.Name))
+		}
+		if t.Generic != air.NoType {
+			args := make([]string, len(t.GenericArgs))
+			for i, arg := range t.GenericArgs {
+				args[i] = g.typeExpr(arg)
+			}
+			return g.alias(module) + "::" + g.m.T(t.Generic).Name + "<" + strings.Join(args, ", ") + ">"
+		}
+		return g.alias(module) + "::" + t.Name
 	}
 	panic(fmt.Sprintf("still: no Ard type expression for kind %d", t.Kind))
 }

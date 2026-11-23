@@ -49,8 +49,17 @@ func (p procedure) WireParams() []param {
 }
 
 type model struct {
-	Prog  *air.Program
-	Procs []procedure
+	Prog    *air.Program
+	Procs   []procedure
+	Project *checker.ProjectInfo
+}
+
+// importPath is the path gen/rpc.ard imports a module by: dependency
+// modules are lowered under "_pkg_<hash>/" and imported through the alias
+// the app's ard.toml gives their package. False for modules of packages
+// the app does not declare (transitive dependencies).
+func (m *model) importPath(module string) (string, bool) {
+	return m.Project.ImportPath(module)
 }
 
 func (m *model) T(id air.TypeID) air.TypeInfo { return m.Prog.Types[id-1] }
@@ -59,8 +68,9 @@ func (m *model) isVoid(id air.TypeID) bool {
 	return id == air.NoType || m.T(id).Kind == air.TypeVoid
 }
 
-func buildModel(a *app, prog *air.Program, modules map[string]checker.Module) (*model, error) {
-	m := &model{Prog: prog}
+func buildModel(a *app, l *loaded) (*model, error) {
+	prog, modules := l.Prog, l.Modules
+	m := &model{Prog: prog, Project: l.Project}
 	var problems []string
 	for _, path := range a.RPCModules {
 		group := path[strings.LastIndex(path, "/")+1:]
@@ -84,7 +94,11 @@ func buildModel(a *app, prog *air.Program, modules map[string]checker.Module) (*
 				for _, p := range fn.Signature.Params {
 					prm := param{Name: p.Name, Type: p.Type, Kind: m.injectedKind(p.Type)}
 					if prm.Kind == paramWire {
-						if err := m.checkWire(p.Type, true); err != nil {
+						err := m.checkWire(p.Type, true)
+						if err == nil {
+							err = m.checkNameable(p.Type)
+						}
+						if err != nil {
 							problems = append(problems, fmt.Sprintf("%s: parameter %s: %v", where, p.Name, err))
 						}
 					}
@@ -147,7 +161,48 @@ func (m *model) watchElem(id air.TypeID) (air.TypeID, bool) {
 	return t.GenericArgs[0], true
 }
 
-func isDependencyModule(path string) bool { return strings.HasPrefix(path, "_pkg_") }
+// jsonKey is a struct field's name on the wire.
+func jsonKey(f air.FieldInfo) string {
+	if f.JSON.HasName {
+		return f.JSON.Name
+	}
+	return f.Name
+}
+
+// displayModule names a module for people: the path the app imports it by,
+// or for a module of a package the app can't import, its path within that
+// package.
+func (m *model) displayModule(module string) string {
+	if path, ok := m.importPath(module); ok {
+		return path
+	}
+	_, rest, _ := strings.Cut(module, "/")
+	return rest
+}
+
+// checkNameable reports whether gen/rpc.ard can spell a parameter's type
+// in its argument struct: every named type in the expression (not those
+// only reached through struct fields) must be importable, and a type from a
+// package the app doesn't depend on directly is not.
+func (m *model) checkNameable(id air.TypeID) error {
+	t := m.T(id)
+	switch t.Kind {
+	case air.TypeList, air.TypeMaybe:
+		return m.checkNameable(t.Elem)
+	case air.TypeMap:
+		return m.checkNameable(t.Value)
+	case air.TypeStruct, air.TypeEnum:
+		if _, ok := m.importPath(t.ModulePath); !ok {
+			return fmt.Errorf("%s comes from a package the app does not depend on directly; add that package to ard.toml to use %s in a parameter type", t.Name, t.Name)
+		}
+		for _, arg := range t.GenericArgs {
+			if err := m.checkNameable(arg); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
 
 func (m *model) checkReturn(id air.TypeID) error {
 	if m.isVoid(id) {
@@ -193,11 +248,8 @@ func (m *model) checkWireSeen(id air.TypeID, input bool, seen map[air.TypeID]boo
 		}
 		return m.checkWireSeen(t.Value, input, seen)
 	case air.TypeStruct:
-		if input && isDependencyModule(t.ModulePath) {
-			return fmt.Errorf("parameter types from dependencies (%s) are not supported yet", t.Name)
-		}
-		if t.Generic != air.NoType || len(t.TypeParams) > 0 {
-			return fmt.Errorf("generic struct %s is not supported yet", t.Name)
+		if t.Generic == air.NoType && len(t.TypeParams) > 0 {
+			return fmt.Errorf("generic struct %s needs concrete type arguments", t.Name)
 		}
 		if t.Private {
 			return fmt.Errorf("private struct %s cannot cross the wire", t.Name)
@@ -217,15 +269,9 @@ func (m *model) checkWireSeen(id air.TypeID, input bool, seen map[air.TypeID]boo
 		}
 		return nil
 	case air.TypeUnion:
-		if input {
-			return fmt.Errorf("union %s cannot be decoded; Ard unions are encode-only", t.Name)
-		}
-		for _, member := range t.Members {
-			if err := m.checkWireSeen(member.Type, input, seen); err != nil {
-				return err
-			}
-		}
-		return nil
+		// Unions are left out on purpose: a struct with a kind field
+		// says the same thing more plainly on the wire and in TypeScript.
+		return fmt.Errorf("union %s cannot cross the wire; use a struct with a kind field (an enum) instead", t.Name)
 	case air.TypeAny:
 		return nil
 	default:
@@ -233,8 +279,9 @@ func (m *model) checkWireSeen(id air.TypeID, input bool, seen map[air.TypeID]boo
 	}
 }
 
-// namedTypes returns every struct, enum, and union reachable from the
-// procedures' wire types, in first-seen order.
+// namedTypes returns every struct and enum reachable from the
+// procedures' wire types, in first-seen order. Generic structs are listed
+// by their definitions rather than their instances.
 func (m *model) namedTypes() []air.TypeID {
 	var out []air.TypeID
 	seen := map[air.TypeID]bool{}
@@ -254,7 +301,19 @@ func (m *model) namedTypes() []air.TypeID {
 			visit(t.Value)
 			visit(t.Error)
 		case air.TypeStruct:
-			out = append(out, id)
+			if t.Generic != air.NoType {
+				// An instance (Page<Todo>) is declared once, generically,
+				// by its definition (Page<T>).
+				if !seen[t.Generic] {
+					seen[t.Generic] = true
+					out = append(out, t.Generic)
+				}
+				for _, arg := range t.GenericArgs {
+					visit(arg)
+				}
+			} else {
+				out = append(out, id)
+			}
 			for _, f := range t.Fields {
 				if !f.JSON.Skip {
 					visit(f.Type)
@@ -262,11 +321,6 @@ func (m *model) namedTypes() []air.TypeID {
 			}
 		case air.TypeEnum:
 			out = append(out, id)
-		case air.TypeUnion:
-			out = append(out, id)
-			for _, member := range t.Members {
-				visit(member.Type)
-			}
 		}
 	}
 	for _, p := range m.Procs {

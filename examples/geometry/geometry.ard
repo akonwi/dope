@@ -1,0 +1,5 @@
+/// A point on the plane.
+struct Point {
+  x: Float64,
+  y: Float64,
+}

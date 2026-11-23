@@ -13,8 +13,23 @@ import (
 // loadTestApp type-checks an app with a single rpc module.
 func loadTestApp(t *testing.T, rpc string) (*app, *model) {
 	t.Helper()
+	a, m, err := loadTestFiles(t, map[string]string{"app/rpc/orders.ard": rpc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a, m
+}
+
+// loadTestFiles writes files under a temporary directory and loads the app
+// in its app/ directory ("shop", with no dependencies unless files gives
+// app/ard.toml).
+func loadTestFiles(t *testing.T, files map[string]string) (*app, *model, error) {
+	t.Helper()
 	root := t.TempDir()
-	write := func(rel, content string) {
+	if _, ok := files["app/ard.toml"]; !ok {
+		files["app/ard.toml"] = "name = \"shop\"\nard = \">= 0.48.0\"\n"
+	}
+	for rel, content := range files {
 		path := filepath.Join(root, rel)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
@@ -23,22 +38,17 @@ func loadTestApp(t *testing.T, rpc string) (*app, *model) {
 			t.Fatal(err)
 		}
 	}
-	write("ard.toml", "name = \"shop\"\nard = \">= 0.48.0\"\n")
-	write("rpc/orders.ard", rpc)
-	a, err := findApp(root)
+	a, err := findApp(filepath.Join(root, "app"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var diag strings.Builder
-	prog, modules, err := loadRPC(a, &diag)
+	l, err := loadRPC(a, &diag)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, diag.String())
 	}
-	m, err := buildModel(a, prog, modules)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return a, m
+	m, err := buildModel(a, l)
+	return a, m, err
 }
 
 const ordersRPC = `

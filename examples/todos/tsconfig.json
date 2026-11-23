@@ -10,5 +10,5 @@
     "strict": true,
     "paths": { "/_still/rpc.js": ["./gen/client/rpc"] }
   },
-  "include": ["public/**/*.js"]
+  "include": ["public/**/*.js", "e2e/*.check.ts"]
 }
