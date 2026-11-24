@@ -1,6 +1,6 @@
 // Compile-time checks of the generated client types for rpc/shapes.ard;
 // `tsc -p .` checks this file, nothing runs it.
-import { shapes, Kind, Unit, type Page, type Shape, type Point } from "/_still/rpc.js";
+import { shapes, Kind, Unit, type Page, type Shape, type Point } from "/_dope/rpc.js";
 
 // Generic structs.
 export async function sizes(page: Page<Shape>): Promise<number[]> {

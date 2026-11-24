@@ -1,6 +1,6 @@
 use ard/embed
 use dram
-use still
+use dope
 use todos/gen/rpc
 use todos/pages
 
@@ -10,6 +10,6 @@ fn main() {
   let app = &mut dram::App::new()
   pages::register(app)
   rpc::register(app)
-  still::mount_static(app, public)
-  still::listen(app, 8091)
+  dope::mount_static(app, public)
+  dope::listen(app, 8091)
 }

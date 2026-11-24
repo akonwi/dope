@@ -1,6 +1,6 @@
 import { chromium } from "playwright";
 import fs from "node:fs";
-const R = process.env.STILL_URL ?? "http://127.0.0.1:8091";
+const R = process.env.DOPE_URL ?? "http://127.0.0.1:8091";
 const APP = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
 const pages = fs.readFileSync(APP + "/pages.ard", "utf8");
 const css = fs.readFileSync(APP + "/public/style.css", "utf8");

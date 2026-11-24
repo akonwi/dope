@@ -8,7 +8,7 @@
     "checkJs": true,
     "noEmit": true,
     "strict": true,
-    "paths": { "/_still/rpc.js": ["./gen/client/rpc"] }
+    "paths": { "/_dope/rpc.js": ["./gen/client/rpc"] }
   },
   "include": ["public/**/*.js", "e2e/*.check.ts"]
 }

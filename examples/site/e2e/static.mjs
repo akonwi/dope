@@ -1,7 +1,7 @@
 // Browser test for the site, served either by the Ard binary or by any
-// static file server pointed at `still export` output.
+// static file server pointed at `dope export` output.
 import { chromium } from "playwright";
-const R = process.env.STILL_URL ?? "http://127.0.0.1:8093";
+const R = process.env.DOPE_URL ?? "http://127.0.0.1:8093";
 const browser = await chromium.launch();
 const page = await browser.newPage();
 const errors = [];
@@ -12,7 +12,7 @@ const visibleTitles = () => page.locator(".posts li:visible h2").allTextContents
 
 await page.goto(R + "/");
 check("home lists posts newest first", (await visibleTitles()).join("|") ===
-  "Datastar without a server|Hello, still|One binary, many shapes");
+  "Datastar without a server|Hello, dope|One binary, many shapes");
 
 await page.fill("input[type=search]", "SIGNALS");
 await page.waitForFunction(() => [...document.querySelectorAll(".posts li")].filter((li) => li.offsetParent).length === 1);

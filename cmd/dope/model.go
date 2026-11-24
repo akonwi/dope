@@ -141,12 +141,12 @@ func isDramModule(path string) bool {
 	return path == "dram" || strings.HasPrefix(path, "_pkg_") && strings.HasSuffix(path, "/dram")
 }
 
-// still/live, as the root package or lowered as a dependency.
+// dope/live, as the root package or lowered as a dependency.
 func isLiveModule(path string) bool {
-	return path == "still/live" || strings.HasPrefix(path, "_pkg_") && strings.HasSuffix(path, "/live")
+	return path == "dope/live" || strings.HasPrefix(path, "_pkg_") && strings.HasSuffix(path, "/live")
 }
 
-// watchElem reports T when id is still's live::Watch<T>.
+// watchElem reports T when id is dope's live::Watch<T>.
 func (m *model) watchElem(id air.TypeID) (air.TypeID, bool) {
 	if m.isVoid(id) {
 		return air.NoType, false

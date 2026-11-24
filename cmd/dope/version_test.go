@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestParseStillVersion(t *testing.T) {
+func TestParseDopeVersion(t *testing.T) {
 	good := map[string]string{
 		"let current = \"0.1.0\"\n":                      "0.1.0",
 		"/// doc\nlet current: Str = \"1.20.3\"\n":       "1.20.3",
@@ -15,9 +15,9 @@ func TestParseStillVersion(t *testing.T) {
 		"let other = \"9.9.9\"\nlet current = \"0.3.0\"": "0.3.0",
 	}
 	for src, want := range good {
-		got, err := parseStillVersion([]byte(src))
+		got, err := parseDopeVersion([]byte(src))
 		if err != nil || got != want {
-			t.Errorf("parseStillVersion(%q) = %q, %v; want %q", src, got, err, want)
+			t.Errorf("parseDopeVersion(%q) = %q, %v; want %q", src, got, err, want)
 		}
 	}
 	for _, src := range []string{
@@ -28,8 +28,8 @@ func TestParseStillVersion(t *testing.T) {
 		"let current = 1",
 		"// let current = \"0.1.0\"",
 	} {
-		if got, err := parseStillVersion([]byte(src)); err == nil {
-			t.Errorf("parseStillVersion(%q) = %q; want an error", src, got)
+		if got, err := parseDopeVersion([]byte(src)); err == nil {
+			t.Errorf("parseDopeVersion(%q) = %q; want an error", src, got)
 		}
 	}
 }
@@ -40,8 +40,8 @@ func TestEmbeddedVersionMatchesLibrary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v, err := parseStillVersion(src); err != nil || v != stillVersion {
-		t.Fatalf("version.ard = %q, %v; CLI = %q", v, err, stillVersion)
+	if v, err := parseDopeVersion(src); err != nil || v != dopeVersion {
+		t.Fatalf("version.ard = %q, %v; CLI = %q", v, err, dopeVersion)
 	}
 	if got := ardConstraint.String(); got != ">= 0.49.0" {
 		t.Fatalf("ard constraint = %q", got)
@@ -56,7 +56,7 @@ func TestCheckArdVersion(t *testing.T) {
 	}
 	for _, v := range []string{"v0.48.1", "v0.48.99", "v0.9.0"} {
 		err := checkArdVersion(v, "/bin/ard")
-		want := "still " + stillVersion + " needs Ard >= 0.49.0, but /bin/ard is " + v
+		want := "dope " + dopeVersion + " needs Ard >= 0.49.0, but /bin/ard is " + v
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v; want %q", v, err, want)
 		}
@@ -94,9 +94,9 @@ func TestCheckArdRunsBinary(t *testing.T) {
 
 // Every command that runs `ard` refuses an old one before doing anything.
 func TestRunRefusesOldArd(t *testing.T) {
-	app := newApp(t, stillVersion)
+	app := newApp(t, dopeVersion)
 	old := fakeArd(t, "v0.48.1")
-	t.Setenv("STILL_ARD", old)
+	t.Setenv("DOPE_ARD", old)
 	for _, cmd := range [][]string{
 		{"build", app, "--out", filepath.Join(t.TempDir(), "bin")},
 		{"export", app, "--out", t.TempDir()},
@@ -113,7 +113,7 @@ func TestRunRefusesOldArd(t *testing.T) {
 
 	// A new enough Ard is used.
 	current := fakeArd(t, "v0.49.0")
-	t.Setenv("STILL_ARD", current)
+	t.Setenv("DOPE_ARD", current)
 	if err := run([]string{"build", app, "--out", filepath.Join(t.TempDir(), "bin")}); err != nil {
 		t.Fatal(err)
 	}
@@ -136,11 +136,11 @@ func writeFiles(t *testing.T, root string, files map[string]string) {
 	}
 }
 
-// newStill writes a minimal still library; an empty version omits version.ard.
-func newStill(t *testing.T, root, version string) {
+// newDope writes a minimal dope library; an empty version omits version.ard.
+func newDope(t *testing.T, root, version string) {
 	files := map[string]string{
-		"ard.toml":  "name = \"still\"\nard = \">= 0.49.0\"\n",
-		"still.ard": "fn hello() Str { \"hi\" }\n",
+		"ard.toml":  "name = \"dope\"\nard = \">= 0.49.0\"\n",
+		"dope.ard": "fn hello() Str { \"hi\" }\n",
 	}
 	if version != "" {
 		files["version.ard"] = "let current = \"" + version + "\"\n"
@@ -148,30 +148,30 @@ func newStill(t *testing.T, root, version string) {
 	writeFiles(t, root, files)
 }
 
-// newApp writes an app depending on a still library at version (by path).
+// newApp writes an app depending on a dope library at version (by path).
 func newApp(t *testing.T, version string) string {
 	root := t.TempDir()
-	newStill(t, filepath.Join(root, "still"), version)
+	newDope(t, filepath.Join(root, "dope"), version)
 	writeFiles(t, root, map[string]string{
-		"app/ard.toml": "name = \"app\"\nard = \">= 0.49.0\"\n\n[dependencies]\nstill = { path = \"../still\" }\n",
-		"app/main.ard": "use still\n\nfn main() { let _ = still::hello() }\n",
+		"app/ard.toml": "name = \"app\"\nard = \">= 0.49.0\"\n\n[dependencies]\ndope = { path = \"../dope\" }\n",
+		"app/main.ard": "use dope\n\nfn main() { let _ = dope::hello() }\n",
 	})
 	return filepath.Join(root, "app")
 }
 
-func TestCheckStill(t *testing.T) {
-	if err := checkStill(newApp(t, stillVersion)); err != nil {
+func TestCheckDope(t *testing.T) {
+	if err := checkDope(newApp(t, dopeVersion)); err != nil {
 		t.Errorf("matching: %v", err)
 	}
-	// The examples use the repository's own still by path.
-	if err := checkStill("../../examples/todos"); err != nil {
+	// The examples use the repository's own dope by path.
+	if err := checkDope("../../examples/todos"); err != nil {
 		t.Errorf("examples/todos: %v", err)
 	}
 
 	app := newApp(t, "9.8.7")
-	lib := filepath.Join(filepath.Dir(app), "still")
-	err := checkStill(app)
-	want := "this still CLI is " + stillVersion + ", but the app's still library (" + lib + ") is 9.8.7"
+	lib := filepath.Join(filepath.Dir(app), "dope")
+	err := checkDope(app)
+	want := "this dope CLI is " + dopeVersion + ", but the app's dope library (" + lib + ") is 9.8.7"
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("mismatch: got %v; want %q", err, want)
 	}
@@ -180,23 +180,23 @@ func TestCheckStill(t *testing.T) {
 		t.Errorf("gen: got %v", err)
 	}
 
-	err = checkStill(newApp(t, ""))
+	err = checkDope(newApp(t, ""))
 	if err == nil || !strings.Contains(err.Error(), "has no version.ard") {
 		t.Errorf("unversioned: got %v", err)
 	}
 }
 
-// A still library reached through another dependency is checked too.
-func TestCheckStillTransitive(t *testing.T) {
+// A dope library reached through another dependency is checked too.
+func TestCheckDopeTransitive(t *testing.T) {
 	root := t.TempDir()
-	newStill(t, filepath.Join(root, "still"), "9.8.7")
+	newDope(t, filepath.Join(root, "dope"), "9.8.7")
 	writeFiles(t, root, map[string]string{
-		"lib/ard.toml": "name = \"lib\"\nard = \">= 0.49.0\"\n\n[dependencies]\nstill = { path = \"../still\" }\n",
-		"lib/lib.ard":  "use still\n\nfn hello() Str { still::hello() }\n",
+		"lib/ard.toml": "name = \"lib\"\nard = \">= 0.49.0\"\n\n[dependencies]\ndope = { path = \"../dope\" }\n",
+		"lib/lib.ard":  "use dope\n\nfn hello() Str { dope::hello() }\n",
 		"app/ard.toml": "name = \"app\"\nard = \">= 0.49.0\"\n\n[dependencies]\nlib = { path = \"../lib\" }\n",
 		"app/main.ard": "use lib\n\nfn main() { let _ = lib::hello() }\n",
 	})
-	err := checkStill(filepath.Join(root, "app"))
+	err := checkDope(filepath.Join(root, "app"))
 	if err == nil || !strings.Contains(err.Error(), "is 9.8.7") {
 		t.Errorf("got %v", err)
 	}

@@ -3,7 +3,7 @@
 // Exact JSON over HTTP (struct fields come in name order), then the
 // generated client.
 import { chromium } from "playwright";
-const R = process.env.STILL_URL ?? "http://127.0.0.1:8091";
+const R = process.env.DOPE_URL ?? "http://127.0.0.1:8091";
 const check = (label, ok, detail = "") => {
   console.log((ok ? "PASS " : "FAIL ") + label + (ok || !detail ? "" : `\n     ${detail}`));
   if (!ok) process.exitCode = 1;
@@ -44,7 +44,7 @@ try {
   const page = await browser.newPage();
   await page.goto(R + "/spa/");
   const result = await page.evaluate(async () => {
-    const { shapes, Kind, Unit } = await import("/_still/rpc.js");
+    const { shapes, Kind, Unit } = await import("/_dope/rpc.js");
     const first = await shapes.page({ limit: 3 });
     const kinds = first.items.map((shape) => `${shape.kind === Kind.circle ? "circle" : "square"} ${shape.size}`);
     const scaled = await shapes.scale({ shapes: { items: [{ kind: Kind.square, at: { x: 0, y: 0 }, size: 1 }], next: null }, factor: 2 });

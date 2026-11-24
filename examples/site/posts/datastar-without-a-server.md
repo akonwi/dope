@@ -8,4 +8,4 @@ The filter box on the home page is pure Datastar: a `$q` signal bound to an
 input, and a `data-show` expression on every post.
 
 - No backend action is involved, so it works from a CDN.
-- `still export` warns about pages that *do* call the server.
+- `dope export` warns about pages that *do* call the server.

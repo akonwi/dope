@@ -1,5 +1,5 @@
 // @ts-check
-import { todos, Priority, RpcError } from "/_still/rpc.js";
+import { todos, Priority, RpcError } from "/_dope/rpc.js";
 
 const list = /** @type {HTMLUListElement} */ (document.querySelector("#list"));
 const form = /** @type {HTMLFormElement} */ (document.querySelector("#add"));
@@ -12,7 +12,7 @@ const report = (/** @type {unknown} */ e) => {
   error.textContent = e instanceof RpcError ? `RPC failed (${e.status}): ${e.message}` : String(e);
 };
 
-/** @param {import("/_still/rpc.js").Todo[]} items */
+/** @param {import("/_dope/rpc.js").Todo[]} items */
 function renderList(items) {
   list.replaceChildren(...items.map((todo) => {
     const li = document.createElement("li");

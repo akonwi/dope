@@ -1,7 +1,7 @@
 // Strict RPC argument decoding: exact status codes and messages over HTTP,
 // and how the generated client surfaces them (RpcError.path, subscriptions).
 import { chromium } from "playwright";
-const R = process.env.STILL_URL ?? "http://127.0.0.1:8091";
+const R = process.env.DOPE_URL ?? "http://127.0.0.1:8091";
 const check = (label, ok, detail = "") => {
   console.log((ok ? "PASS " : "FAIL ") + label + (ok || !detail ? "" : `\n     ${detail}`));
   if (!ok) process.exitCode = 1;
@@ -93,7 +93,7 @@ try {
   const page = await browser.newPage();
   await page.goto(R + "/spa/");
   const result = await page.evaluate(async () => {
-    const { todos, RpcError } = await import("/_still/rpc.js");
+    const { todos, RpcError } = await import("/_dope/rpc.js");
     const caught = async (promise) => {
       try {
         await promise;

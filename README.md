@@ -1,4 +1,4 @@
-# still
+# dope
 
 A spike of a full-stack web framework for [Ard](https://ard.run): an Ard
 backend on [Dram](../dram), server-rendered HTML made interactive with
@@ -12,7 +12,7 @@ don't need a server can be exported to plain static files.
 ## How it works
 
 ```
-rpc/*.ard ──► still gen ──► gen/rpc.ard          (Ard: decode, dispatch, serve client)
+rpc/*.ard ──► dope gen ──► gen/rpc.ard          (Ard: decode, dispatch, serve client)
                        └──► gen/client/rpc.js    (browser ES module, no build step)
                             gen/client/rpc.d.ts  (TypeScript types)
 public/  ──► embed::fs ──┐
@@ -21,10 +21,10 @@ gen/     ──► embed::fs ──┴► ard build ──► one binary
 
 - Every public top-level function in `rpc/<module>.ard` becomes
   `POST /_rpc/<module>.<function>`.
-- `still gen` loads the app with the Ard compiler (`checker` + `air`), so the
+- `dope gen` loads the app with the Ard compiler (`checker` + `air`), so the
   client's types come from the real checked signatures, not annotations.
-- `still::mount_static` serves an embedded `public/` for every unmatched GET.
-- `gen/rpc.ard` serves the client at `/_still/rpc.js` (and `.d.ts`).
+- `dope::mount_static` serves an embedded `public/` for every unmatched GET.
+- `gen/rpc.ard` serves the client at `/_dope/rpc.js` (and `.d.ts`).
 
 ## An app
 
@@ -32,7 +32,7 @@ gen/     ──► embed::fs ──┴► ard build ──► one binary
 // main.ard
 use ard/embed
 use dram
-use still
+use dope
 use todos/gen/rpc
 use todos/pages
 
@@ -42,23 +42,23 @@ fn main() {
   let app = &mut dram::App::new()
   pages::register(app)                   // your routes
   rpc::register(app)                     // generated from rpc/*.ard
-  still::mount_static(app, public)       // public/ for unmatched GETs
-  still::listen(app, 8091)               // $PORT if set, else 8091
+  dope::mount_static(app, public)       // public/ for unmatched GETs
+  dope::listen(app, 8091)               // $PORT if set, else 8091
 }
 ```
 
-- `still::listen(app, port: Int?)` listens on `$PORT` when set (`still dev`
-  and `still export` set it), otherwise on `port`. With neither, or when the
+- `dope::listen(app, port: Int?)` listens on `$PORT` when set (`dope dev`
+  and `dope export` set it), otherwise on `port`. With neither, or when the
   server can't start, it panics.
-- `still::mount_static(app, files, not_found: Handler?)` serves the embed for
+- `dope::mount_static(app, files, not_found: Handler?)` serves the embed for
   every unmatched GET/HEAD; `/` and directories resolve to `index.html`. An
   embed holding one directory (`embed::fs(["public"])`) is served from that
   directory, so there's no `.sub()` or path to repeat. `not_found` renders
   404s (see `examples/site`).
-- `still::page(response, html)` replies with a full HTML page;
-  `still::exporting()` is true under `still export`.
+- `dope::page(response, html)` replies with a full HTML page;
+  `dope::exporting()` is true under `dope export`.
 
-## Hypermedia pages: `still/html` + `still/datastar`
+## Hypermedia pages: `dope/html` + `dope/datastar`
 
 Components are plain Ard functions returning `html::Html`. The full page and
 every patch render through the same functions, and text is escaped, so
@@ -100,8 +100,8 @@ page (`lang` defaults to `en`). A layout can splice its caller's extra head
 tags with `h::fragment(head)`; see `examples/site`.
 
 ```ard
-use still/datastar as ds
-use still/html as h
+use dope/datastar as ds
+use dope/html as h
 
 fn todo_item(todo: todos::Todo) h::Html {
   h::li(id: "todo-{todo.id}", class: "item", children: [
@@ -126,7 +126,7 @@ app.post("/todos", fn(request, response) {
 })
 ```
 
-- `ds::mount(app)` serves a bundled Datastar v1.0.5 at `/_still/datastar.js`
+- `ds::mount(app)` serves a bundled Datastar v1.0.5 at `/_dope/datastar.js`
   (no CDN; `ds::client()` is its script tag).
 - `ds::read_signals(request, &mut target)` decodes the page's signals (query
   string for GET/DELETE, body otherwise).
@@ -146,7 +146,7 @@ app.post("/todos", fn(request, response) {
   and read them back (`mut s = initial()` then `ds::read_signals(request, &mut s)`),
   so fields missing from a request keep their initial values.
 
-## Live updates: `still/live`
+## Live updates: `dope/live`
 
 A `live::Hub` is a broadcast point. `publish()` wakes every subscriber;
 bursts coalesce into one wake-up per subscriber and a slow subscriber never
@@ -200,7 +200,7 @@ const stop = todos.watch_search({ query: "milk" }, renderList);
 The server sends the current value on (re)connect and a fresh one after every
 publish on the hub, as JSON `value` events over `GET /_rpc/<module>.<fn>?args=…`
 (EventSource, so network drops reconnect automatically). The generator
-recognizes `live::Watch<T>` by its AIR type (a generic instance of still's
+recognizes `live::Watch<T>` by its AIR type (a generic instance of dope's
 `Watch`), not by name. The SPA in `examples/todos` is fully live this way.
 
 ### Shared vs per-tab views
@@ -212,9 +212,9 @@ through the typed RPC client (the SPA) update Datastar tabs too.
 `examples/todos/e2e/live.mjs` checks this across Datastar tabs and the SPA
 (21 checks), including that closing a tab or re-subscribing closes streams.
 
-## Static sites: `still export` + `still/markdown`
+## Static sites: `dope export` + `dope/markdown`
 
-`still export` builds the app, runs it, and crawls it from `/` (plus every
+`dope export` builds the app, runs it, and crawls it from `/` (plus every
 file in `public/` and any `--route`), writing what a static host serves:
 
 ```
@@ -228,12 +228,12 @@ Pages are the same Ard functions the binary serves, so parameterized routes
 (`/posts/:slug`, `/tags/:tag`) are exported by following links. The export
 fails on broken links and lists pages that need the server (Datastar backend
 actions, RPC client); client-only Datastar (signals, `data-show`,
-`data-bind`) works on a static host. Apps can check `still::exporting()`.
+`data-bind`) works on a static host. Apps can check `dope::exporting()`.
 
-`still/markdown` parses frontmatter (`markdown::parse`) and renders CommonMark
+`dope/markdown` parses frontmatter (`markdown::parse`) and renders CommonMark
 via [goldmark](https://github.com/yuin/goldmark) (`markdown::render` →
 `html::Html`). Raw HTML in Markdown is dropped. This uses a third-party Go
-module from Ard through still's `go.mod`; apps need no Go setup.
+module from Ard through dope's `go.mod`; apps need no Go setup.
 
 `examples/site` is a small blog: embedded Markdown posts, tag pages, RSS, a
 custom 404 (`mount_static(app, public, not_found: pages::not_found)`), and a
@@ -298,36 +298,36 @@ change an API gradually: a client may send an argument the server doesn't
 take yet (or any more). Field names are case-sensitive: `"Title"` is an
 unknown field, not `title` (encoding/json alone would match it).
 
-`still gen` writes each procedure's parameter types (from AIR) into
-gen/rpc.ard as a schema; `still::decode_args` checks the body against it in
+`dope gen` writes each procedure's parameter types (from AIR) into
+gen/rpc.ard as a schema; `dope::decode_args` checks the body against it in
 Go (`ffi/rpcargs`) and then decodes it with `encoding/json` as before.
 `examples/todos/e2e/decoding.mjs` checks the messages above end to end.
 
 ## Commands
 
 ```sh
-(cd cmd/still && go build -o ../../bin/still .)
+(cd cmd/dope && go build -o ../../bin/dope .)
 
-./bin/still dev examples/todos --port 8091     # develop: http://localhost:8091
-./bin/still build examples/todos --out bin/todos   # ship: one binary
-./bin/still export examples/site --out dist    # static files for any host
-./bin/still gen examples/todos                 # just regenerate the RPC layer
-./bin/still version                            # still 0.1.0 (needs Ard >= 0.49.0)
+./bin/dope dev examples/todos --port 8091     # develop: http://localhost:8091
+./bin/dope build examples/todos --out bin/todos   # ship: one binary
+./bin/dope export examples/site --out dist    # static files for any host
+./bin/dope gen examples/todos                 # just regenerate the RPC layer
+./bin/dope version                            # dope 0.1.0 (needs Ard >= 0.49.0)
 ard test html_test.ard                         # html/datastar unit tests (also live_test.ard)
 ```
 
 The app's entry point is `main.ard`; it should start with
-`still::listen(app, port)`, which honors the `$PORT` that `still` sets.
+`dope::listen(app, port)`, which honors the `$PORT` that `dope` sets.
 
-`still dev` runs a proxy on `--port` (default 3000) in front of the app:
+`dope dev` runs a proxy on `--port` (default 3000) in front of the app:
 
 - `.ard`, `ard.toml`, Go FFI, or embedded-file changes (paths found in
   `embed::` calls) regenerate, rebuild, and swap the process. The old process
   serves during the build and requests are held during the swap, so the
   browser never sees a refused connection. Path dependencies in `ard.toml`
-  (e.g. still and dram themselves) are watched too.
-- `public/` changes only reload the browser: under `still dev` the app reads
-  `mount_static`'s directory from disk (`STILL_DEV_ROOT`).
+  (e.g. dope and dram themselves) are watched too.
+- `public/` changes only reload the browser: under `dope dev` the app reads
+  `mount_static`'s directory from disk (`DOPE_DEV_ROOT`).
 - An injected script reloads full pages after each build (Datastar patches
   are left alone). Build failures, including rpc type errors, are shown in
   the browser until fixed.
@@ -341,18 +341,18 @@ Browser tests (Playwright + Chromium), with the app on :8091:
 
 ```sh
 # needs playwright resolvable, e.g. from a dir where `bun add playwright` ran
-bun --cwd /path/with/playwright ~/code/still/examples/todos/e2e/browser.mjs  # app behavior
-bun --cwd /path/with/playwright ~/code/still/examples/todos/e2e/live.mjs     # live updates across tabs
-bun --cwd /path/with/playwright ~/code/still/examples/todos/e2e/dev.mjs      # still dev loop
-bun --cwd /path/with/playwright ~/code/still/examples/todos/e2e/decoding.mjs # argument checking
-bun --cwd /path/with/playwright ~/code/still/examples/todos/e2e/types.mjs    # generics, dependency types
+bun --cwd /path/with/playwright ~/code/dope/examples/todos/e2e/browser.mjs  # app behavior
+bun --cwd /path/with/playwright ~/code/dope/examples/todos/e2e/live.mjs     # live updates across tabs
+bun --cwd /path/with/playwright ~/code/dope/examples/todos/e2e/dev.mjs      # dope dev loop
+bun --cwd /path/with/playwright ~/code/dope/examples/todos/e2e/decoding.mjs # argument checking
+bun --cwd /path/with/playwright ~/code/dope/examples/todos/e2e/types.mjs    # generics, dependency types
 ```
 
 `dev.mjs` edits `pages.ard` and `public/style.css` (restoring them) and
-expects `still dev` to be running.
+expects `dope dev` to be running.
 
 Type-check the frontend and `e2e/*.check.ts` against the generated types
-(`examples/todos/tsconfig.json` maps `/_still/rpc.js` to `gen/client/rpc.d.ts`):
+(`examples/todos/tsconfig.json` maps `/_dope/rpc.js` to `gen/client/rpc.d.ts`):
 
 ```sh
 cd examples/todos && tsc -p .
@@ -360,20 +360,20 @@ cd examples/todos && tsc -p .
 
 ## Versions
 
-The still library and the `still` CLI share one version, `current` in
-[version.ard](version.ard) (also readable from Ard as `still/version::current`).
+The dope library and the `dope` CLI share one version, `current` in
+[version.ard](version.ard) (also readable from Ard as `dope/version::current`).
 The CLI embeds that file and the library's [ard.toml](ard.toml), so neither
 value is repeated in Go:
 
 - `gen`, `build`, `dev` and `export` resolve the app's dependencies and
-  refuse a still library (direct or transitive, path or Git) with another
+  refuse a dope library (direct or transitive, path or Git) with another
   version, or none.
-- `build`, `dev` and `export` run the installed `ard` (or `$STILL_ARD`) and
-  refuse one that doesn't satisfy still's `ard = ">= 0.49.0"`; newer Ard is
+- `build`, `dev` and `export` run the installed `ard` (or `$DOPE_ARD`) and
+  refuse one that doesn't satisfy dope's `ard = ">= 0.49.0"`; newer Ard is
   fine. `dev` checks before it starts serving.
 - The generator links the Ard compiler as a library, pinned in
-  `cmd/still/go.mod` (`github.com/akonwi/ard/compiler v0.49.0`).
-- `still version` prints both.
+  `cmd/dope/go.mod` (`github.com/akonwi/ard/compiler v0.49.0`).
+- `dope version` prints both.
 
 ## Spike findings
 
@@ -388,7 +388,7 @@ value is repeated in Go:
   (tags `compiler/vX.Y.Z`), which is also the first release with
   `ProjectInfo.ImportPath`. The CLI's embedded compiler and the installed
   `ard` are separate, hence the version check. Ard manifests have no version
-  field and path dependencies lock none, so still keeps its own in
+  field and path dependencies lock none, so dope keeps its own in
   `version.ard`; a Go file at the package root (embedding it) doesn't bother
   Ard.
 - Dependency modules lower under `_pkg_<hash>/<name>`;
@@ -402,13 +402,13 @@ value is repeated in Go:
   `TypeInfo.ModulePath` instead. Draft issue: `/tmp/ardsig/issue-draft.md`.
 - Ard unions and `Result` values encode but don't decode. Enums encode as
   integers. A union encodes as its active member alone, untagged, so a
-  client can't tell members apart; tagging them would need a still-side
+  client can't tell members apart; tagging them would need a dope-side
   encoder (or a `#json(tag: …)` in Ard), one reason unions are left out.
 - `Str` has no ordering operators; use `strings::Compare`.
 - Ard's channels and `select` (incl. `time::After` and a Go context's
   `Done()`) are enough for a pub/sub hub with no Go glue.
 - Third-party Go modules work from a dependency package's own `go.mod`
-  (goldmark from still), with no FFI glue.
+  (goldmark from dope), with no FFI glue.
 - `if` can't initialize a `let` (it works as a function's tail); use `match`. Bytes to text is
   `Str::from([Byte])`. A bare `match` can't be a list element (wrap it in
   parentheses, which `ard format` then rejects), hence `h::attr_if` and
@@ -428,7 +428,7 @@ value is repeated in Go:
   zero-fills missing and `null` fields and accepts any integer for an enum,
   which Ard's exhaustive `match` then misreads. Hence the schema check.
 - A package's own Go code under `ffi/` is importable from its dependents
-  (`use go:github.com/akonwi/still/ffi/rpcargs`), resolved through the
+  (`use go:github.com/akonwi/dope/ffi/rpcargs`), resolved through the
   generated `go.mod`'s `replace`.
 
 ## Not built yet
@@ -438,5 +438,5 @@ value is repeated in Go:
 - Unions (left out on purpose, see above) and enums by name (they stay
   integers).
 
-(Static export and streaming procedures are built: see `still export` and
+(Static export and streaming procedures are built: see `dope export` and
 `live::Watch` above.)

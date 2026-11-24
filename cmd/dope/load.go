@@ -15,7 +15,7 @@ import (
 	toml "github.com/pelletier/go-toml/v2"
 )
 
-// app describes an Ard package that uses still.
+// app describes an Ard package that uses dope.
 type app struct {
 	Dir     string
 	Package string
@@ -72,11 +72,11 @@ type loaded struct {
 func loadRPC(a *app, diag io.Writer) (*loaded, error) {
 	var src strings.Builder
 	for i, path := range a.RPCModules {
-		fmt.Fprintf(&src, "use %s as still_rpc_%d\n", path, i)
+		fmt.Fprintf(&src, "use %s as dope_rpc_%d\n", path, i)
 	}
 	src.WriteString("\nfn main() {}\n")
 
-	entryPath := filepath.Join(a.Dir, ".still-entry.ard")
+	entryPath := filepath.Join(a.Dir, ".dope-entry.ard")
 	parsed := parse.Parse([]byte(src.String()), entryPath)
 	if len(parsed.Errors) > 0 {
 		_ = diagnostics.RenderParseErrors(diag, entryPath, parsed.Errors)
@@ -95,7 +95,7 @@ func loadRPC(a *app, diag io.Writer) (*loaded, error) {
 	goResolver.DependencyModuleRoots = checker.DependencyGoModuleRoots(project)
 	goResolver.Platform = project.Platform
 
-	c := checker.New(".still-entry.ard", parsed.Program, resolver, checker.CheckOptions{GoResolver: goResolver})
+	c := checker.New(".dope-entry.ard", parsed.Program, resolver, checker.CheckOptions{GoResolver: goResolver})
 	c.Check()
 	if c.HasErrors() {
 		cwd, _ := os.Getwd()

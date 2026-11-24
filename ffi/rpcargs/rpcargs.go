@@ -53,7 +53,7 @@ func Decode(data []byte, schema string, procedure string, target any) error {
 	if err := json.Unmarshal(data, target); err != nil {
 		// Check accepts only what the generated argument struct can hold,
 		// so this means the schema and the struct disagree.
-		return fmt.Errorf("still: decoding checked arguments: %w", err)
+		return fmt.Errorf("dope: decoding checked arguments: %w", err)
 	}
 	return nil
 }
@@ -67,7 +67,7 @@ func Check(data []byte, schema string, procedure string) ([]byte, error) {
 	}
 	args, ok := s.Procedures[procedure]
 	if !ok {
-		return nil, fmt.Errorf("still: rpc schema has no procedure %q; run `still gen`", procedure)
+		return nil, fmt.Errorf("dope: rpc schema has no procedure %q; run `dope gen`", procedure)
 	}
 	if len(bytes.TrimSpace(data)) == 0 {
 		data = []byte("{}")
@@ -83,7 +83,7 @@ func parseSchema(raw string) (*Schema, error) {
 	}
 	s := &Schema{}
 	if err := json.Unmarshal([]byte(raw), s); err != nil {
-		return nil, fmt.Errorf("still: invalid rpc schema: %w", err)
+		return nil, fmt.Errorf("dope: invalid rpc schema: %w", err)
 	}
 	schemas.Store(raw, s)
 	return s, nil
@@ -347,7 +347,7 @@ func (w *walker) value(t Type, path string, tok json.Token) error {
 		}
 		return w.object(named, path)
 	}
-	return fmt.Errorf("still: rpc schema has unknown type kind %q", t.Kind)
+	return fmt.Errorf("dope: rpc schema has unknown type kind %q", t.Kind)
 }
 
 func (w *walker) object(named Named, path string) error {

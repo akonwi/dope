@@ -1,14 +1,14 @@
-// Command still builds and serves Ard web apps.
+// Command dope builds and serves Ard web apps.
 //
-//	still gen   [app-dir]                 generate the typed RPC layer
-//	still build [app-dir] [--out FILE] [-- ARD-BUILD-FLAGS...]
-//	still dev   [app-dir] [--port N]      rebuild, restart, and live-reload on change
-//	still export [app-dir] [--out DIR] [--route PATH]...  render to static files
-//	still version                         print still's version
+//	dope gen   [app-dir]                 generate the typed RPC layer
+//	dope build [app-dir] [--out FILE] [-- ARD-BUILD-FLAGS...]
+//	dope dev   [app-dir] [--port N]      rebuild, restart, and live-reload on change
+//	dope export [app-dir] [--out DIR] [--route PATH]...  render to static files
+//	dope version                         print dope's version
 //
-// The CLI and the still library share one version (version.ard); every
-// command refuses an app whose still library has another. build, dev and
-// export also refuse an installed Ard older than still's ard.toml allows.
+// The CLI and the dope library share one version (version.ard); every
+// command refuses an app whose dope library has another. build, dev and
+// export also refuse an installed Ard older than dope's ard.toml allows.
 //
 // Every public function in the app's rpc/*.ard modules becomes a POST
 // endpoint at /_rpc/<module>.<function>. Generation writes:
@@ -33,16 +33,16 @@ import (
 )
 
 const usage = `usage:
-  still gen   [app-dir]
-  still build [app-dir] [--out FILE] [-- ARD-BUILD-FLAGS...]
-  still dev   [app-dir] [--port N]
-  still export [app-dir] [--out DIR] [--route PATH]...
-  still version`
+  dope gen   [app-dir]
+  dope build [app-dir] [--out FILE] [-- ARD-BUILD-FLAGS...]
+  dope dev   [app-dir] [--port N]
+  dope export [app-dir] [--out DIR] [--route PATH]...
+  dope version`
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
 		if !diagnostics.IsAlreadyReported(err) {
-			fmt.Fprintln(os.Stderr, "still:", err)
+			fmt.Fprintln(os.Stderr, "dope:", err)
 		}
 		os.Exit(1)
 	}
@@ -111,7 +111,7 @@ func run(args []string) error {
 	default:
 		return errors.New(usage)
 	}
-	if err := checkStill(a.Dir); err != nil {
+	if err := checkDope(a.Dir); err != nil {
 		return err
 	}
 	if args[0] != "gen" {
@@ -129,7 +129,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("still: %d procedures from %d modules -> gen/\n", count, len(a.RPCModules))
+		fmt.Printf("dope: %d procedures from %d modules -> gen/\n", count, len(a.RPCModules))
 		return nil
 	case "build":
 		out := opts.out
@@ -143,7 +143,7 @@ func run(args []string) error {
 		if err := build(a, out, opts.extra, os.Stderr); err != nil {
 			return err
 		}
-		fmt.Printf("still: built %s\n", out)
+		fmt.Printf("dope: built %s\n", out)
 		return nil
 	case "dev":
 		return dev(a, opts.port)
@@ -207,9 +207,9 @@ func writeIfChanged(path, content string) error {
 
 // build generates the RPC layer and compiles main.ard into one binary.
 func build(a *app, out string, extra []string, diag io.Writer) error {
-	// Re-checked on every build: under still dev, ard.toml or a path
+	// Re-checked on every build: under dope dev, ard.toml or a path
 	// dependency's version.ard can change.
-	if err := checkStill(a.Dir); err != nil {
+	if err := checkDope(a.Dir); err != nil {
 		return err
 	}
 	if _, err := generate(a, diag); err != nil {

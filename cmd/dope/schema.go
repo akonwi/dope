@@ -6,11 +6,11 @@ import (
 	"strings"
 
 	"github.com/akonwi/ard/compiler/air"
-	"github.com/akonwi/still/ffi/rpcargs"
+	"github.com/akonwi/dope/ffi/rpcargs"
 )
 
 // buildSchema describes every procedure's wire parameters for
-// still::decode_args, which checks requests against it before decoding.
+// dope::decode_args, which checks requests against it before decoding.
 func buildSchema(m *model) rpcargs.Schema {
 	s := rpcargs.Schema{Procedures: map[string][]rpcargs.Arg{}, Types: map[string]rpcargs.Named{}}
 	for _, p := range m.Procs {
@@ -33,7 +33,7 @@ func schemaJSON(m *model) string {
 	// Keep Page<Todo> readable in gen/rpc.ard.
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(buildSchema(m)); err != nil {
-		panic(fmt.Sprintf("still: encoding rpc schema: %v", err))
+		panic(fmt.Sprintf("dope: encoding rpc schema: %v", err))
 	}
 	return strings.TrimSuffix(out.String(), "\n")
 }
@@ -93,7 +93,7 @@ func schemaType(m *model, s *rpcargs.Schema, id air.TypeID) rpcargs.Type {
 		}
 		return rpcargs.Type{Kind: rpcargs.KindRef, Ref: ref}
 	}
-	panic(fmt.Sprintf("still: no rpc schema for type kind %d", t.Kind))
+	panic(fmt.Sprintf("dope: no rpc schema for type kind %d", t.Kind))
 }
 
 // typeKey identifies a type in Schema.Types: its module path and name, with

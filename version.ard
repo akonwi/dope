@@ -1,4 +1,4 @@
-/// The still version. The still library and the `still` CLI are released
+/// The dope version. The dope library and the `dope` CLI are released
 /// together under this one version, and the CLI refuses to work on an app
-/// whose still library has a different one.
+/// whose dope library has a different one.
 let current = "0.1.0"

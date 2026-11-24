@@ -28,7 +28,7 @@ import (
 // Pages whose HTML calls the server (Datastar backend actions or the RPC
 // client) are exported but reported, since a static host can't answer them.
 func export(a *app, outDir string, routes []string) error {
-	tmp, err := os.MkdirTemp("", "still-export-")
+	tmp, err := os.MkdirTemp("", "dope-export-")
 	if err != nil {
 		return err
 	}
@@ -43,7 +43,7 @@ func export(a *app, outDir string, routes []string) error {
 		return err
 	}
 	s := &devServer{app: a}
-	if err := s.startChildEnv(binary, port, "STILL_EXPORT=1"); err != nil {
+	if err := s.startChildEnv(binary, port, "DOPE_EXPORT=1"); err != nil {
 		return err
 	}
 	defer s.stopChild()
@@ -78,7 +78,7 @@ func export(a *app, outDir string, routes []string) error {
 	}
 	c.notFoundPage()
 
-	fmt.Printf("still export: %d pages, %d files -> %s\n", c.pages, c.files, outDir)
+	fmt.Printf("dope export: %d pages, %d files -> %s\n", c.pages, c.files, outDir)
 	if len(c.broken) > 0 {
 		fmt.Println("\nbroken links:")
 		for _, b := range c.broken {
@@ -181,7 +181,7 @@ func (c *crawler) fetch(item crawlItem) error {
 		if serverCall.MatchString(text) {
 			reasons = append(reasons, "Datastar backend actions")
 		}
-		if strings.Contains(text, "/_still/rpc.js") || strings.Contains(text, "/_rpc/") {
+		if strings.Contains(text, "/_dope/rpc.js") || strings.Contains(text, "/_rpc/") {
 			reasons = append(reasons, "RPC client")
 		}
 		if len(reasons) > 0 {
@@ -200,7 +200,7 @@ func (c *crawler) fetch(item crawlItem) error {
 		// with hosts are left to the browser.
 		for _, m := range jsImport.FindAllStringSubmatch(string(body), -1) {
 			target := m[1] + m[2]
-			if strings.HasSuffix(target, "/_still/rpc.js") && item.path != "/_still/rpc.js" {
+			if strings.HasSuffix(target, "/_dope/rpc.js") && item.path != "/_dope/rpc.js" {
 				c.dynamic = append(c.dynamic, item.path+": RPC client")
 			}
 			c.follow(target, item.path)
@@ -251,7 +251,7 @@ func (c *crawler) write(p string, isHTML bool, body []byte) (bool, error) {
 
 // notFoundPage writes 404.html when the app renders an HTML 404 page.
 func (c *crawler) notFoundPage() {
-	resp, err := c.client.Get(c.base + "/__still_export_missing__")
+	resp, err := c.client.Get(c.base + "/__dope_export_missing__")
 	if err != nil {
 		return
 	}

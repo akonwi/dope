@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akonwi/still/ffi/rpcargs"
+	"github.com/akonwi/dope/ffi/rpcargs"
 )
 
 // generated runs both generators.

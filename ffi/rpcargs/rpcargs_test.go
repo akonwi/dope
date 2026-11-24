@@ -215,7 +215,7 @@ func TestSchemaProblems(t *testing.T) {
 		t.Errorf("bad schema: %v", err)
 	}
 	_, err := Check(nil, schemaJSON(t), "todos.nope")
-	if err == nil || !strings.Contains(err.Error(), "run `still gen`") {
+	if err == nil || !strings.Contains(err.Error(), "run `dope gen`") {
 		t.Errorf("unknown procedure: %v", err)
 	}
 	if Rejected(err) || Path(err) != "" {

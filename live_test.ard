@@ -1,6 +1,6 @@
 use ard/async
 use ard/testing
-use still/live
+use dope/live
 use go:time
 
 private fn woke(subscription: live::Subscription) Bool {

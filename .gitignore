@@ -1,6 +1,6 @@
 /bin/
 ard-out/
 examples/*/gen/
-examples/*/.still-entry.ard
+examples/*/.dope-entry.ard
 examples/*/e2e/*.png
 dist/

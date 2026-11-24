@@ -1,6 +1,6 @@
 use ard/embed
 use dram
-use still/html
+use dope/html
 use go:encoding/json
 use go:net/url as neturl
 use go:strings
@@ -23,9 +23,9 @@ private fn mode_name(mode: Mode) Str {
 
 let assets = embed::fs(["assets/datastar.js"])
 
-/// Serve the bundled Datastar client at `/_still/datastar.js`.
+/// Serve the bundled Datastar client at `/_dope/datastar.js`.
 fn mount(app: &mut dram::App) {
-  app.get("/_still/datastar.js", fn(request: dram::Request, response: &mut dram::Response) {
+  app.get("/_dope/datastar.js", fn(request: dram::Request, response: &mut dram::Response) {
     let body = assets.read_file("assets/datastar.js").expect("bundled datastar.js")
     response.headers.set("Cache-Control", "public, max-age=3600")
     response.data(200, "text/javascript; charset=utf-8", body)
@@ -34,7 +34,7 @@ fn mount(app: &mut dram::App) {
 
 /// The script tag that loads the bundled Datastar client.
 fn client() html::Html {
-  html::script(type_: "module", src: "/_still/datastar.js")
+  html::script(type_: "module", src: "/_dope/datastar.js")
 }
 
 // One-shot responses. Datastar applies a text/html reply as an element patch,

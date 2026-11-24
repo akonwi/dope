@@ -2,6 +2,6 @@ name = "todos"
 ard = ">= 0.49.0"
 
 [dependencies]
-still = { path = "../.." }
+dope = { path = "../.." }
 dram = { path = "../../../dram" }
 geometry = { path = "../geometry" }

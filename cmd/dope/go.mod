@@ -1,10 +1,10 @@
-module github.com/akonwi/still/cmd/still
+module github.com/akonwi/dope/cmd/dope
 
 go 1.27.0
 
 require (
 	github.com/akonwi/ard/compiler v0.49.0
-	github.com/akonwi/still v0.0.0
+	github.com/akonwi/dope v0.0.0
 	github.com/pelletier/go-toml/v2 v2.2.4
 )
 
@@ -15,4 +15,4 @@ require (
 	golang.org/x/tools v0.51.0 // indirect
 )
 
-replace github.com/akonwi/still => ../..
+replace github.com/akonwi/dope => ../..

@@ -2,7 +2,7 @@
 // Datastar pages (live::stream) and the SPA (typed live::Watch subscriptions),
 // and each page keeps its own search.
 import { chromium } from "playwright";
-const R = process.env.STILL_URL ?? "http://127.0.0.1:8091";
+const R = process.env.DOPE_URL ?? "http://127.0.0.1:8091";
 const rpc = (route, args = {}) =>
   fetch(`${R}/_rpc/${route}`, { method: "POST", body: JSON.stringify(args) }).then((r) => r.json());
 const check = (label, ok) => { console.log((ok ? "PASS " : "FAIL ") + label); if (!ok) process.exitCode = 1; };

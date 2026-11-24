@@ -1,6 +1,6 @@
 use ard/testing
-use still/datastar as ds
-use still/html as h
+use dope/datastar as ds
+use dope/html as h
 
 private fn same(got: Str, want: Str) Void!Str {
   testing::assert(got == want, "got {got}, want {want}")

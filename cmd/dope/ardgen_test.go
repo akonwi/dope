@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akonwi/still/ffi/rpcargs"
+	"github.com/akonwi/dope/ffi/rpcargs"
 )
 
 // loadTestApp type-checks an app with a single rpc module.
@@ -157,8 +157,8 @@ func TestGeneratedHandlers(t *testing.T) {
 	for _, want := range []string{
 		"private struct OrdersPingArgs {}\n",
 		"private struct OrdersPlaceArgs {\n  order: rpc_orders::Order?,\n  coupon: Str?,\n}\n",
-		"    mut args = OrdersPingArgs{}\n    match still::decode_args(request, schema(), \"orders.ping\", &mut args) {\n" +
-			"      err(problem) => still::reply_bad_input(response, problem),\n",
+		"    mut args = OrdersPingArgs{}\n    match dope::decode_args(request, schema(), \"orders.ping\", &mut args) {\n" +
+			"      err(problem) => dope::reply_bad_input(response, problem),\n",
 		"rpc_orders::place(args.order.expect(\"checked by decode_args\"), args.coupon)",
 	} {
 		if !strings.Contains(out, want) {

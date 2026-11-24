@@ -31,10 +31,10 @@ import (
 //   - Ard (or other non-public) changes regenerate, rebuild, and swap the
 //     process; the proxy holds requests during the swap.
 //   - public/ changes only reload the browser; the app reads public/ from
-//     disk under STILL_DEV_ROOT.
+//     disk under DOPE_DEV_ROOT.
 //   - Failed builds are shown in the browser until the next good build.
 func dev(a *app, port int) error {
-	tmp, err := os.MkdirTemp("", "still-dev-")
+	tmp, err := os.MkdirTemp("", "dope-dev-")
 	if err != nil {
 		return err
 	}
@@ -49,7 +49,7 @@ func dev(a *app, port int) error {
 	}
 	server := &http.Server{Handler: s}
 	go server.Serve(listener)
-	fmt.Printf("still dev: http://localhost:%d (watching %s)\n", port, a.Dir)
+	fmt.Printf("dope dev: http://localhost:%d (watching %s)\n", port, a.Dir)
 
 	s.rebuild()
 	trigger := make(chan bool, 1) // true = rebuild, false = reload only
@@ -63,11 +63,11 @@ func dev(a *app, port int) error {
 			if needsBuild {
 				s.rebuild()
 			} else {
-				fmt.Println("still dev: public/ changed, reloading")
+				fmt.Println("dope dev: public/ changed, reloading")
 				s.broadcast("reload")
 			}
 		case <-stop:
-			fmt.Println("\nstill dev: stopping")
+			fmt.Println("\ndope dev: stopping")
 			s.stopChild()
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
@@ -104,10 +104,10 @@ func (s *devServer) rebuild() {
 	if err != nil {
 		// Generator errors are returned, not written; show them too.
 		if !diagnostics.IsAlreadyReported(err) {
-			fmt.Fprintln(os.Stderr, "still:", err)
+			fmt.Fprintln(os.Stderr, "dope:", err)
 			fmt.Fprintln(&output, err)
 		}
-		fmt.Printf("still dev: build failed (%s)\n", time.Since(started).Round(time.Millisecond))
+		fmt.Printf("dope dev: build failed (%s)\n", time.Since(started).Round(time.Millisecond))
 		s.mu.Lock()
 		s.buildErr = output.String()
 		s.markReady()
@@ -135,7 +135,7 @@ func (s *devServer) rebuild() {
 	s.markReady()
 	s.mu.Unlock()
 	if err == nil {
-		fmt.Printf("still dev: ready in %s\n", time.Since(started).Round(time.Millisecond))
+		fmt.Printf("dope dev: ready in %s\n", time.Since(started).Round(time.Millisecond))
 	}
 	s.broadcast("reload")
 }
@@ -150,7 +150,7 @@ func (s *devServer) markReady() {
 }
 
 func (s *devServer) startChild(binary string, port int) error {
-	return s.startChildEnv(binary, port, "STILL_DEV_ROOT="+s.app.Dir)
+	return s.startChildEnv(binary, port, "DOPE_DEV_ROOT="+s.app.Dir)
 }
 
 func (s *devServer) startChildEnv(binary string, port int, env ...string) error {
@@ -168,7 +168,7 @@ func (s *devServer) startChildEnv(binary string, port int, env ...string) error 
 		exitErr = cmd.Wait()
 		close(exited)
 		if s.isChild(cmd) {
-			fmt.Printf("still dev: app exited: %v\n", exitErr)
+			fmt.Printf("dope dev: app exited: %v\n", exitErr)
 		}
 	}()
 	deadline := time.Now().Add(10 * time.Second)
@@ -190,7 +190,7 @@ func (s *devServer) startChildEnv(binary string, port int, env ...string) error 
 	}
 	cmd.Process.Kill()
 	<-exited
-	return fmt.Errorf("app did not listen on $PORT (%d) within 10s; use still::listen(app)", port)
+	return fmt.Errorf("app did not listen on $PORT (%d) within 10s; use dope::listen(app)", port)
 }
 
 func (s *devServer) isChild(cmd *exec.Cmd) bool {
@@ -229,7 +229,7 @@ func freePort() (int, error) {
 // HTTP
 
 func (s *devServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/_still/dev/events" {
+	if r.URL.Path == "/_dope/dev/events" {
 		s.events(w, r)
 		return
 	}
@@ -239,7 +239,7 @@ func (s *devServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	select {
 	case <-ready:
 	case <-time.After(30 * time.Second):
-		http.Error(w, "still dev: app is not ready", http.StatusServiceUnavailable)
+		http.Error(w, "dope dev: app is not ready", http.StatusServiceUnavailable)
 		return
 	case <-r.Context().Done():
 		return
@@ -258,13 +258,13 @@ func (s *devServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		},
 		ModifyResponse: injectReload,
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			http.Error(w, "still dev: "+err.Error(), http.StatusBadGateway)
+			http.Error(w, "dope dev: "+err.Error(), http.StatusBadGateway)
 		},
 	}
 	proxy.ServeHTTP(w, r)
 }
 
-const reloadScript = `<script>new EventSource("/_still/dev/events").addEventListener("reload", () => location.reload())</script>`
+const reloadScript = `<script>new EventSource("/_dope/dev/events").addEventListener("reload", () => location.reload())</script>`
 
 // injectReload adds the live-reload script to full HTML pages. Datastar
 // patches (which also use text/html) are left alone.
@@ -296,7 +296,7 @@ func (s *devServer) errorPage(w http.ResponseWriter, message string) {
 	fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><title>Build failed</title>
 <style>body{margin:0;font:14px/1.5 ui-monospace,monospace;background:#1b1b1f;color:#eee}
 h1{font:600 16px system-ui;margin:0;padding:14px 20px;background:#b3261e}pre{padding:20px;margin:0;white-space:pre-wrap}</style>
-</head><body><h1>still dev · build failed</h1><pre>%s</pre>%s</body></html>`,
+</head><body><h1>dope dev · build failed</h1><pre>%s</pre>%s</body></html>`,
 		html.EscapeString(ansi.ReplaceAllString(message, "")), reloadScript)
 }
 
@@ -385,7 +385,7 @@ func (s *devServer) watch(trigger chan<- bool) {
 			if err != nil || strings.HasPrefix(rel, "..") {
 				rel = cause
 			}
-			fmt.Printf("still dev: %s changed, rebuilding\n", rel)
+			fmt.Printf("dope dev: %s changed, rebuilding\n", rel)
 		}
 		select {
 		case trigger <- needsBuild:

@@ -1,5 +1,5 @@
 import { chromium } from "playwright";
-const R = process.env.STILL_URL ?? "http://127.0.0.1:8091";
+const R = process.env.DOPE_URL ?? "http://127.0.0.1:8091";
 const browser = await chromium.launch();
 const page = await browser.newPage();
 const errors = [];

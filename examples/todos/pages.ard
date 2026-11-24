@@ -1,9 +1,9 @@
 use dram
 use go:strconv
-use still
-use still/datastar as ds
-use still/html as h
-use still/live
+use dope
+use dope/datastar as ds
+use dope/html as h
+use dope/live
 use todos/rpc/todos
 
 /// The signals the page declares; Datastar sends them with every action.
@@ -33,7 +33,7 @@ fn register(app: &mut dram::App) {
   ds::mount(app)
 
   app.get("/", fn(request: dram::Request, response: &mut dram::Response) {
-    still::page(response, page())
+    dope::page(response, page())
   })
 
   // Several patches plus a signal reset: use an event stream.
@@ -111,7 +111,7 @@ private fn priority_name(priority: todos::Priority) Str {
 // Components. The page and every patch render through the same functions.
 
 fn page() h::Html {
-  h::document("still · todos", head: [h::stylesheet("/style.css"), ds::client()], body: [
+  h::document("dope · todos", head: [h::stylesheet("/style.css"), ds::client()], body: [
     h::main(attrs: [
       ds::signals(initial_signals()),
       ds::init(ds::get("/todos/live")),

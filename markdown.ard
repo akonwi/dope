@@ -1,4 +1,4 @@
-use still/html
+use dope/html
 use go:bytes
 use go:github.com/yuin/goldmark
 use go:strings

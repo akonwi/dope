@@ -1,6 +1,6 @@
 use ard/embed
 use dram
-use still
+use dope
 use site/pages
 
 let public = embed::fs(["public"])
@@ -8,6 +8,6 @@ let public = embed::fs(["public"])
 fn main() {
   let app = &mut dram::App::new()
   pages::register(app)
-  still::mount_static(app, public, not_found: pages::not_found)
-  still::listen(app, 8092)
+  dope::mount_static(app, public, not_found: pages::not_found)
+  dope::listen(app, 8092)
 }

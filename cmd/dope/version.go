@@ -12,30 +12,30 @@ import (
 
 	"github.com/akonwi/ard/compiler/checker"
 	ardversion "github.com/akonwi/ard/compiler/version"
-	"github.com/akonwi/still"
+	"github.com/akonwi/dope"
 	toml "github.com/pelletier/go-toml/v2"
 )
 
-// The still library and this CLI share one version, defined in the library's
+// The dope library and this CLI share one version, defined in the library's
 // version.ard. The Ard version they need is the library's ard.toml `ard`
-// constraint. Both files are embedded from the still module, so neither value
+// constraint. Both files are embedded from the dope module, so neither value
 // is repeated here.
 var (
-	stillVersion  = mustParse(parseStillVersion(still.VersionArd))
-	ardConstraint = mustParse(parseArdConstraint(still.Manifest))
+	dopeVersion  = mustParse(parseDopeVersion(dope.VersionArd))
+	ardConstraint = mustParse(parseArdConstraint(dope.Manifest))
 )
 
 func mustParse[T any](value T, err error) T {
 	if err != nil {
-		panic("still: " + err.Error())
+		panic("dope: " + err.Error())
 	}
 	return value
 }
 
 var versionPattern = regexp.MustCompile(`(?m)^let\s+current(?:\s*:\s*Str)?\s*=\s*"([^"\\]*)"\s*$`)
 
-// parseStillVersion reads `let current = "X.Y.Z"` from a version.ard.
-func parseStillVersion(src []byte) (string, error) {
+// parseDopeVersion reads `let current = "X.Y.Z"` from a version.ard.
+func parseDopeVersion(src []byte) (string, error) {
 	match := versionPattern.FindSubmatch(src)
 	if match == nil {
 		return "", errors.New(`version.ard has no let current = "X.Y.Z"`)
@@ -63,18 +63,18 @@ func parseArdConstraint(src []byte) (ardversion.Constraint, error) {
 }
 
 func ardBinary() string {
-	if ard := os.Getenv("STILL_ARD"); ard != "" {
+	if ard := os.Getenv("DOPE_ARD"); ard != "" {
 		return ard
 	}
 	return "ard"
 }
 
-// checkArd refuses an installed Ard that doesn't satisfy still's constraint.
+// checkArd refuses an installed Ard that doesn't satisfy dope's constraint.
 // Like Ard's own check, a "dev" build (no release version) is accepted.
 func checkArd(ard string) error {
 	path, err := exec.LookPath(ard)
 	if err != nil {
-		return fmt.Errorf("still %s needs Ard %s, but %q was not found; install Ard or set STILL_ARD", stillVersion, ardConstraint, ard)
+		return fmt.Errorf("dope %s needs Ard %s, but %q was not found; install Ard or set DOPE_ARD", dopeVersion, ardConstraint, ard)
 	}
 	out, err := exec.Command(path, "version").Output()
 	if err != nil {
@@ -92,14 +92,14 @@ func checkArdVersion(reported, path string) error {
 		return fmt.Errorf("could not read the Ard version from `%s version` (%q)", path, reported)
 	}
 	if !ardConstraint.Check(v) {
-		return fmt.Errorf("still %s needs Ard %s, but %s is %s; upgrade Ard (or point STILL_ARD at a newer one)", stillVersion, ardConstraint, path, reported)
+		return fmt.Errorf("dope %s needs Ard %s, but %s is %s; upgrade Ard (or point DOPE_ARD at a newer one)", dopeVersion, ardConstraint, path, reported)
 	}
 	return nil
 }
 
-// checkStill refuses an app whose still library (direct or transitive, path
+// checkDope refuses an app whose dope library (direct or transitive, path
 // or Git dependency) is not the same version as this CLI.
-func checkStill(dir string) error {
+func checkDope(dir string) error {
 	resolver, err := checker.NewModuleResolverWithOptions(dir, checker.BuildOptions{})
 	if err != nil {
 		return err
@@ -107,37 +107,37 @@ func checkStill(dir string) error {
 	project := resolver.GetProjectInfo()
 	var roots []string
 	for id, pkg := range project.Packages {
-		if id != project.RootPackageID && pkg.Name == "still" {
+		if id != project.RootPackageID && pkg.Name == "dope" {
 			roots = append(roots, pkg.RootPath)
 		}
 	}
 	sort.Strings(roots)
 	for _, root := range roots {
-		if err := checkStillLibrary(root); err != nil {
+		if err := checkDopeLibrary(root); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func checkStillLibrary(root string) error {
+func checkDopeLibrary(root string) error {
 	src, err := os.ReadFile(filepath.Join(root, "version.ard"))
 	if errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("the app's still library (%s) has no version.ard, so it predates still %s; use the still library and CLI from the same release", root, stillVersion)
+		return fmt.Errorf("the app's dope library (%s) has no version.ard, so it predates dope %s; use the dope library and CLI from the same release", root, dopeVersion)
 	}
 	if err != nil {
 		return err
 	}
-	v, err := parseStillVersion(src)
+	v, err := parseDopeVersion(src)
 	if err != nil {
-		return fmt.Errorf("the app's still library (%s): %w", root, err)
+		return fmt.Errorf("the app's dope library (%s): %w", root, err)
 	}
-	if v != stillVersion {
-		return fmt.Errorf("this still CLI is %s, but the app's still library (%s) is %s; use the still library and CLI from the same release", stillVersion, root, v)
+	if v != dopeVersion {
+		return fmt.Errorf("this dope CLI is %s, but the app's dope library (%s) is %s; use the dope library and CLI from the same release", dopeVersion, root, v)
 	}
 	return nil
 }
 
 func printVersion() {
-	fmt.Printf("still %s (needs Ard %s)\n", stillVersion, ardConstraint)
+	fmt.Printf("dope %s (needs Ard %s)\n", dopeVersion, ardConstraint)
 }

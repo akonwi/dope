@@ -5,14 +5,14 @@
 // and null fields, accepts any integer for an enum, keeps the last of
 // duplicate keys, and reports problems in terms of Go types. Like
 // encoding/json, Decode drops unknown arguments and fields, so clients and
-// servers can change APIs gradually. `still gen` describes
+// servers can change APIs gradually. `dope gen` describes
 // every procedure's parameters as a Schema; Decode checks a request body
 // against it and reports the first problem with the path of the offending
 // value and its expected Ard type, then decodes the body as before.
 package rpcargs
 
 // Schema describes the wire parameters of every procedure in an app.
-// `still gen` emits it as JSON into gen/rpc.ard.
+// `dope gen` emits it as JSON into gen/rpc.ard.
 type Schema struct {
 	// Procedures maps a route ("todos.add") to its parameters, in order.
 	Procedures map[string][]Arg `json:"procedures"`
