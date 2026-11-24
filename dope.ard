@@ -1,19 +1,138 @@
+use ard/async
 use ard/embed
 use dram
 use dope/html
+use go:crypto/sha256
+use go:encoding/hex
+use go:encoding/json
+use go:fmt
 use go:mime
+use go:net
 use go:os
+use go:os/signal
 use go:path
 use go:strconv
 use go:strings
+use go:sync
+use go:syscall
+use go:time
 use go:github.com/akonwi/dope/ffi/rpcargs
 
-/// Start serving `app`. Listens on `$PORT` when set (`dope dev`, `export`
-/// and most hosts set it), otherwise on `port`. Panics when neither is given
-/// or the server can't start.
-fn listen(app: &mut dram::App, port: Int?) {
+/// How `listen` logs requests. `$DOPE_LOG` (`text`, `json` or `off`)
+/// overrides it.
+enum Log {
+  /// One line per request: `2025-01-02T15:04:05Z GET /todos 200 1.3ms 512B`.
+  text,
+  /// One JSON object per line: time, level, msg, method, path, status,
+  /// bytes, duration_ms.
+  json,
+  /// No request log. Panics are still reported on stderr.
+  off,
+}
+
+/// Serve `app` until SIGINT or SIGTERM, then shut down gracefully.
+///
+/// - Address: `$PORT` when set (`dope dev`, `export` and most hosts set it),
+///   otherwise `port`; `$HOST`, otherwise `host`, otherwise `0.0.0.0`, so
+///   the app is reachable inside containers.
+/// - Shutdown: stops accepting, ends live streams (clients reconnect), and
+///   lets in-flight requests finish for up to `shutdown_timeout_ms` (10s),
+///   then returns. Past the deadline remaining connections are closed and
+///   the process exits 1. A second signal stops at once.
+/// - Logging: one line per request on stderr; see `Log`. To log your own
+///   way, pass `log: Log::off` and call `app.on_complete` before `listen`.
+/// - Compression: Dram's `app.compress()`, gzip for text responses of
+///   1 KiB or more when the client accepts it; never for event streams. Off with `compress: false` or
+///   `$DOPE_COMPRESS=off` (e.g. behind a proxy that compresses), and always
+///   off under `dope dev` and `dope export`.
+/// - `GET /_dope/health` answers 200 `ok`, or 503 while shutting down.
+///
+/// Panics when no port is given or the server can't start.
+fn listen(
+  app: &mut dram::App,
+  port: Int?,
+  host: Str?,
+  log: Log?,
+  compress: Bool?,
+  shutdown_timeout_ms: Int?,
+) {
+  let chosen = listen_port(port)
+  let bind_host = match os::Getenv("HOST") {
+    "" => host.or("0.0.0.0"),
+    value => value,
+  }
+  let format = log_format(log)
+  let tooling = dev_root().is_some() or exporting()
+  let timeout_ms = shutdown_timeout_ms.or(10_000)
+
+  app.get("/_dope/health", fn(request: dram::Request, response: &mut dram::Response) {
+    response.headers.set("Cache-Control", "no-store")
+    match request.draining() {
+      true => response.text(503, "draining"),
+      false => response.text(200, "ok"),
+    }
+  })
+  if compress.or(true) and os::Getenv("DOPE_COMPRESS") != "off" and not tooling {
+    app.compress()
+  }
+  match format {
+    Log::off => (),
+    _ => {
+      app.on_complete(fn(done: dram::Completion) {
+        log_request(format, done)
+      })
+      app.on_panic(fn(report: dram::Panic) {
+        log_panic(format, report)
+      })
+    },
+  }
+
+  let server = match app.bind(port: chosen, host: bind_host) {
+    ok(bound) => bound,
+    err(message) => panic("dope::listen: {net::JoinHostPort(bind_host, chosen.to_str())}: {message}"),
+  }
+  let say = fn(message: Str) {
+    if not tooling {
+      log_line(format, "INFO", message)
+    }
+  }
+  say("dope: listening on http://{net::JoinHostPort(bind_host, server.port().to_str())}")
+
+  let signals = Chan::new<os::Signal>(2)
+  signal::Notify(signals.sender(), os::Interrupt, syscall::SIGTERM)
+  async::start(fn() {
+    match signals.recv() {
+      _first => {
+        say("dope: shutting down; finishing requests for up to {timeout_ms / 1000}s")
+        async::start(fn() {
+          server.shutdown(timeout_ms: timeout_ms)
+        })
+        match signals.recv() {
+          _second => {
+            say("dope: stopping now")
+            server.close()
+          },
+          _ => Result::ok(()),
+        }
+      },
+      _ => Result::ok(()),
+    }
+  })
+  let served = server.serve()
+  signal::Stop(signals.sender())
+  signals.close()
+  match served {
+    ok => say("dope: stopped"),
+    err(message) => {
+      log_line(format, "ERROR", "dope: {message}")
+      os::Exit(1)
+    },
+  }
+}
+
+private fn listen_port(port: Int?) Int {
   let env = os::Getenv("PORT")
-  let chosen = match env == "" {
+  match env == "" {
     true => match port {
       fallback => fallback,
       _ => panic("dope::listen: no port; pass one or set $PORT"),
@@ -23,10 +142,154 @@ fn listen(app: &mut dram::App, port: Int?) {
       err => panic("dope::listen: $PORT is not a number: {env}"),
     },
   }
-  match app.listen(port: chosen) {
-    ok => (),
-    err(message) => panic("dope::listen: port {chosen}: {message}"),
+}
+
+private fn log_format(log: Log?) Log {
+  match os::Getenv("DOPE_LOG") {
+    "text" => Log::text,
+    "json" => Log::json,
+    "off" => Log::off,
+    _ => match exporting() {
+      true => Log::off,
+      false => log.or(Log::text),
+    },
   }
+}
+
+private struct LogEntry {
+  time: Str,
+  level: Str,
+  msg: Str,
+}
+
+private struct RequestLogEntry {
+  time: Str,
+  level: Str,
+  msg: Str,
+  method: Str,
+  path: Str,
+  status: Int,
+  bytes: Int,
+  duration_ms: Float64,
+}
+
+private struct PanicLogEntry {
+  time: Str,
+  level: Str,
+  msg: Str,
+  method: Str,
+  path: Str,
+  error: Str,
+  stack: Str,
+}
+
+private fn now_stamp() Str {
+  time::Now().UTC().Format(time::RFC3339)
+}
+
+private fn write_log(line: Str) {
+  fmt::Fprintln(os::Stderr, line)
+}
+
+private fn write_json_log(entry: Any) {
+  match json::Marshal(entry) {
+    ok(body) => write_log(Str::from(body)),
+    err(error) => write_log("dope: unloggable entry: {error.error()}"),
+  }
+}
+
+private fn log_line(format: Log, level: Str, message: Str) {
+  match format {
+    Log::json => write_json_log(LogEntry{time: now_stamp(), level: level, msg: message}),
+    _ => write_log(message),
+  }
+}
+
+private fn log_request(format: Log, done: dram::Completion) {
+  match format {
+    Log::json => write_json_log(RequestLogEntry{
+      time: now_stamp(),
+      level: "INFO",
+      msg: "request",
+      method: done.method,
+      path: done.path,
+      status: done.status,
+      bytes: done.bytes,
+      duration_ms: done.duration.Seconds() * 1000.0,
+    }),
+    _ => write_log("{now_stamp()} {loggable(done.method)} {loggable(done.path)} {done.status} {short_duration(done.duration)} {done.bytes}B"),
+  }
+}
+
+private fn log_panic(format: Log, report: dram::Panic) {
+  match format {
+    Log::json => write_json_log(PanicLogEntry{
+      time: now_stamp(),
+      level: "ERROR",
+      msg: "panic",
+      method: report.method,
+      path: report.path,
+      error: report.message,
+      stack: report.stack,
+    }),
+    _ => write_log("{now_stamp()} PANIC {loggable(report.method)} {loggable(report.path)}: {report.message}\n{report.stack}"),
+  }
+}
+
+/// `value`, or Go-quoted when it holds control characters, quotes or
+/// spaces, so a request path can't forge log lines.
+private fn loggable(value: Str) Str {
+  let quoted = strconv::Quote(value)
+  match quoted == "\"{value}\"" and (not strings::Contains(value, " ")) {
+    true => value,
+    false => quoted,
+  }
+}
+
+/// `1.3ms`, `420µs`, `2.31s`: three significant figures at most.
+private fn short_duration(duration: time::Duration) Str {
+  if duration < time::Millisecond {
+    duration.Round(time::Microsecond).String()
+  } else if duration < time::Second {
+    duration.Round(100 * time::Microsecond).String()
+  } else {
+    duration.Round(10 * time::Millisecond).String()
+  }
+}
+
+/// A file served with a content-hash ETag.
+struct Asset {
+  body: [Byte],
+  content_type: Str,
+  etag: Str,
+}
+
+fn Asset::new(body: [Byte], content_type: Str) Asset {
+  let digest = sha256::New()
+  mut input = body
+  digest.Write(&mut input)
+  mut sum = digest.Sum([])
+  // 80 bits of SHA-256: plenty to tell versions of one file apart.
+  let hash = hex::EncodeToString(&mut sum).slice(0, 20).expect("a SHA-256 digest has 64 hex digits")
+  Asset{body: body, content_type: content_type, etag: "\"{hash}\""}
+}
+
+impl Asset {
+  /// The content hash, for cache-busting URLs like `/app.js?v={version}`.
+  fn version() Str {
+    strings::Trim(self.etag, "\"")
+  }
+}
+
+/// Reply with `asset` and its ETag. Dram answers a matching
+/// `If-None-Match` with 304 Not Modified and, when `listen` enables
+/// compression, picks the gzip representation. `cache_control` defaults to
+/// `no-cache`: browsers keep the file but revalidate it on every use (a
+/// cheap 304), so a deploy is seen at once.
+fn send_asset(request: dram::Request, response: &mut dram::Response, asset: Asset, cache_control: Str?) {
+  response.headers.set("Cache-Control", cache_control.or("no-cache"))
+  response.headers.set("ETag", asset.etag)
+  response.data(200, asset.content_type, asset.body)
 }
 
 /// The app's source directory when running under `dope dev`.
@@ -51,14 +314,15 @@ fn mount_static(app: &mut dram::App, files: embed::FS, not_found: dram::Handler?
     false => files.sub(dir).expect("embedded directory"),
   }
   let disk_dir = dev_root().map(fn(root) { path::Join(root, dir) })
+  let cache = &mut AssetCache{lock: sync::Mutex{}, assets: [:]}
   app.not_found(fn(request: dram::Request, response: &mut dram::Response) {
     if request.method == "GET" or request.method == "HEAD" {
       let found = match disk_dir {
         root => resolve_disk(root, request.path),
-        _ => resolve_static(served, request.path),
+        _ => cached_static(cache, served, request.path),
       }
       match found {
-        ok(file) => response.data(200, file.content_type, file.body),
+        ok(asset) => send_asset(request, response, asset),
         err => missing(request, response, not_found),
       }
     } else {
@@ -98,14 +362,14 @@ fn exporting() Bool {
   os::Getenv("DOPE_EXPORT") != ""
 }
 
-private fn resolve_disk(root: Str, request_path: Str) StaticFile!Str {
+private fn resolve_disk(root: Str, request_path: Str) Asset!Str {
   mut name = path::Join(root, path::Clean("/" + request_path))
   let info = try os::Stat(name) -> _ { Result::err("missing") }
   if info.IsDir() {
     name = path::Join(name, "index.html")
   }
   let body = try os::ReadFile(name) -> _ { Result::err("missing") }
-  Result::ok(StaticFile{content_type: content_type_for(name), body: body})
+  Result::ok(Asset::new(body, content_type_for(name)))
 }
 
 private fn content_type_for(name: Str) Str {
@@ -113,12 +377,30 @@ private fn content_type_for(name: Str) Str {
   if found == "" { "application/octet-stream" } else { found }
 }
 
-private struct StaticFile {
-  content_type: Str,
-  body: [Byte],
+/// Embedded assets by request path, hashed once.
+private struct AssetCache {
+  lock: sync::Mutex,
+  assets: [Str: Asset],
 }
 
-private fn resolve_static(files: embed::FS, request_path: Str) StaticFile!Str {
+private fn cached_static(cache: &mut AssetCache, files: embed::FS, request_path: Str) Asset!Str {
+  let key = path::Clean("/" + request_path)
+  cache.lock.Lock()
+  let hit = cache.assets.get(key)
+  cache.lock.Unlock()
+  match hit {
+    asset => Result::ok(asset),
+    _ => {
+      let asset = try resolve_static(files, request_path)
+      cache.lock.Lock()
+      cache.assets.set(key, asset)
+      cache.lock.Unlock()
+      Result::ok(asset)
+    },
+  }
+}
+
+private fn resolve_static(files: embed::FS, request_path: Str) Asset!Str {
   mut name = strings::TrimPrefix(path::Clean("/" + request_path), "/")
   if name == "" {
     name = "."
@@ -128,15 +410,19 @@ private fn resolve_static(files: embed::FS, request_path: Str) StaticFile!Str {
     name = path::Join(name, "index.html")
   }
   let body = try files.read_file(name) -> _ { Result::err("missing") }
-  Result::ok(StaticFile{content_type: content_type_for(name), body: body})
+  Result::ok(Asset::new(body, content_type_for(name)))
 }
 
-/// Serve one embedded file at a fixed path.
+/// Serve one embedded file at a fixed path, with an ETag and `no-cache`.
 fn serve_file(app: &mut dram::App, route: Str, files: embed::FS, name: Str, content_type: Str) {
+  let asset: Asset? = match files.read_file(name) {
+    ok(body) => Maybe::new(Asset::new(body, content_type)),
+    err => Maybe::new(),
+  }
   app.get(route, fn(request: dram::Request, response: &mut dram::Response) {
-    match files.read_file(name) {
-      ok(body) => response.data(200, content_type, body),
-      err => response.text(404, "Not Found"),
+    match asset {
+      found => send_asset(request, response, found),
+      _ => response.text(404, "Not Found"),
     }
   })
 }

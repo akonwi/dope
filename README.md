@@ -48,8 +48,10 @@ fn main() {
 ```
 
 - `dope::listen(app, port: Int?)` listens on `$PORT` when set (`dope dev`
-  and `dope export` set it), otherwise on `port`. With neither, or when the
-  server can't start, it panics.
+  and `dope export` set it), otherwise on `port`, and on `$HOST` (default
+  `0.0.0.0`). It logs requests, gzips text, and shuts down gracefully on
+  SIGTERM; see [Running in production](#running-in-production). With no
+  port, or when the server can't start, it panics.
 - `dope::mount_static(app, files, not_found: Handler?)` serves the embed for
   every unmatched GET/HEAD; `/` and directories resolve to `index.html`. An
   embed holding one directory (`embed::fs(["public"])`) is served from that
@@ -364,6 +366,65 @@ gen/rpc.ard as a schema; `dope::decode_args` checks the body against it in
 Go (`ffi/rpcargs`) and then decodes it with `encoding/json` as before.
 `examples/todos/e2e/decoding.mjs` checks the messages above end to end.
 
+## Running in production
+
+`dope build` produces one binary; run it with `PORT` (and optionally `HOST`)
+set. `dope::listen` takes optional named arguments for what follows:
+`host:`, `log:`, `compress:`, `shutdown_timeout_ms:`.
+
+- **Address.** `$HOST`, else `host:`, else `0.0.0.0`, so the app is reachable
+  in a container. Set `HOST=127.0.0.1` behind a local reverse proxy. `dope
+  dev` and `dope export` always run the app on 127.0.0.1.
+- **Graceful shutdown.** On SIGTERM or SIGINT the server stops accepting,
+  ends live streams (`live::stream`, `live::Watch`) so their clients
+  reconnect, and gives in-flight requests up to `shutdown_timeout_ms`
+  (default 10s), then exits 0. Requests still running at the deadline are cut
+  off and the process exits 1; a second signal stops at once. This comes
+  from Dram's `Server` lifecycle (`app.bind`, `serve`, `shutdown`).
+- **Request log** on stderr, one line per request; live streams are logged
+  when they end:
+
+  ```
+  2025-01-02T15:04:05Z GET /todos 200 1.3ms 2048B
+  ```
+
+  `DOPE_LOG=json` (or `log: dope::Log::json`) writes one JSON object per
+  line instead (`time`, `level`, `msg`, `method`, `path`, `status`, `bytes`,
+  `duration_ms`), including the lifecycle lines. `DOPE_LOG=off` or
+  `log: dope::Log::off` turns it off; to log your own way, pass
+  `log: dope::Log::off` and call `app.on_complete(...)` before `listen`.
+  `$DOPE_LOG` wins over `log:`.
+- **Panics** become a generic 500 (or a closed stream). The message and stack
+  are logged in the same format, never sent to the client.
+- **Compression.** `listen` turns on Dram's `app.compress()`: gzip for text
+  responses (HTML, CSS, JS, JSON, SVG, ...) of 1 KiB or more when the client
+  accepts it, applied after all middleware. Event streams are never
+  compressed. Compressed embedded files are cached. Off with
+  `compress: false` or `DOPE_COMPRESS=off` (e.g. when a proxy compresses),
+  and always off under `dope dev` and `dope export`.
+- **Caching.** `mount_static` files, `/_dope/rpc.js` and `serve_file` get a
+  content-hash `ETag` and `Cache-Control: no-cache`, so browsers revalidate
+  with a cheap 304 and see a deploy at once. Dram answers the 304s, matching
+  `If-None-Match` against the representation it would send, identity or gzip. `ds::client()` links
+  `/_dope/datastar.js?v=<hash>`, which is cached for a year (`immutable`).
+  `HEAD` works for every GET route. `dope::send_asset(request, response,
+  dope::Asset::new(bytes, content_type), cache_control:)` does the same for
+  your own files.
+- **Health.** `GET /_dope/health` answers `200 ok`, or `503 draining` once
+  shutdown has begun.
+- **Timeouts** are Dram's: 5s to read headers, 30s to read a request, 30s to
+  write a response, 120s idle. Event streams lift the write timeout and bound
+  each event write instead, and `live::stream` sends a keepalive every 15s,
+  so live pages stay connected indefinitely.
+
+`examples/todos/e2e/production.mjs` checks all of this against a built
+binary:
+
+```sh
+./bin/dope build examples/todos --out /tmp/todos
+DOPE_BIN=/tmp/todos DOPE_PORT=8184 bun examples/todos/e2e/production.mjs
+```
+
 ## Commands
 
 ```sh
@@ -375,7 +436,7 @@ Go (`ffi/rpcargs`) and then decodes it with `encoding/json` as before.
 ./bin/dope export examples/site --out dist    # static files for any host
 ./bin/dope gen examples/todos                 # just regenerate the RPC layer
 ./bin/dope version                            # dope 0.1.0 (needs Ard >= 0.49.0)
-ard test html_test.ard                         # html/datastar unit tests (also live_test.ard)
+ard test html_test.ard                         # html/datastar unit tests (also live_test.ard, production_test.ard)
 ```
 
 The app's entry point is `main.ard`; it should start with

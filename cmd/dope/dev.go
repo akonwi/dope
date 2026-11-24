@@ -156,7 +156,9 @@ func (s *devServer) startChild(binary string, port int) error {
 func (s *devServer) startChildEnv(binary string, port int, env ...string) error {
 	cmd := exec.Command(binary)
 	cmd.Dir = s.app.Dir
-	cmd.Env = append(append(os.Environ(), "PORT="+strconv.Itoa(port)), env...)
+	// The proxy (dev) and crawler (export) reach the app on loopback, so
+	// keep it off other interfaces whatever $HOST says.
+	cmd.Env = append(append(os.Environ(), "PORT="+strconv.Itoa(port), "HOST=127.0.0.1"), env...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {

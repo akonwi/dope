@@ -86,8 +86,8 @@ impl Subscription {
 
 /// Keep an event stream open and call `render` once now and again after
 /// every `hub.publish()`. `render` returns false when the client is gone.
-/// The stream ends when the client disconnects; Datastar reconnects
-/// automatically.
+/// The stream ends when the client disconnects or the server shuts down;
+/// Datastar reconnects automatically.
 fn stream(request: dram::Request, response: &mut dram::Response, hub: Hub, render: fn(&mut dram::EventStream) Bool) {
   response.sse(fn(events) {
     let subscription = hub.subscribe()
@@ -96,7 +96,7 @@ fn stream(request: dram::Request, response: &mut dram::Response, hub: Hub, rende
     while open {
       open = select {
         subscription.wakeups.recv() => render(events),
-        request.context.Done().recv() => false,
+        events.done().recv() => false,
         time::After(15 * time::Second).recv() => events.comment("keepalive"),
       }
     }

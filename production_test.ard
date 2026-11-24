@@ -1,0 +1,117 @@
+use ard/async
+use ard/embed
+use ard/testing
+use dram
+use dope
+use dope/live
+use go:io
+use go:net/http
+use go:net/http/httptest
+use go:strings
+use go:time
+
+let bundled = embed::fs(["assets"])
+
+private fn serve(app: &mut dram::App, method: Str, target: Str, if_none_match: Str) &mut httptest::ResponseRecorder {
+  let handler: http::Handler = app.*
+  let recorder = httptest::NewRecorder()
+  let request = httptest::NewRequest(method, target, strings::NewReader(""))
+  if if_none_match != "" {
+    request.Header.Set("If-None-Match", if_none_match)
+  }
+  handler.ServeHTTP(recorder, request)
+  recorder
+}
+
+test fn assets_carry_content_etags_and_answer_304() Void!Str {
+  let asset = dope::Asset::new("body-red".bytes(), "text/css; charset=utf-8")
+  let other = dope::Asset::new("body-blue".bytes(), "text/css; charset=utf-8")
+  try testing::assert(asset.etag != other.etag, "different content shares an ETag")
+  try testing::assert(asset.etag == "\"{asset.version()}\"", "version is the unquoted ETag")
+
+  let app = &mut dram::App::new()
+  app.get("/a.css", fn(request, response) {
+    dope::send_asset(request, response, asset)
+  })
+  app.get("/b.css", fn(request, response) {
+    dope::send_asset(request, response, asset, "public, max-age=60")
+  })
+
+  let fresh = serve(app, "GET", "/a.css", "")
+  try testing::assert(fresh.Code == 200, "asset status")
+  try testing::assert(fresh.Body.String() == "body-red", "asset body")
+  try testing::assert(fresh.Header().Get("ETag") == asset.etag, "asset ETag")
+  try testing::assert(fresh.Header().Get("Cache-Control") == "no-cache", "default cache policy")
+
+  let held = serve(app, "GET", "/a.css", "\"x\", W/{asset.etag}")
+  try testing::assert(held.Code == 304, "matching If-None-Match is not 304")
+  try testing::assert(held.Body.String() == "", "304 has a body")
+  try testing::assert(held.Header().Get("ETag") == asset.etag, "304 ETag")
+
+  let gzip_tag = "\"{asset.version()}-gzip\""
+  try testing::assert(serve(app, "GET", "/a.css", gzip_tag).Code == 200, "gzip ETag matched identity")
+
+  let stale = serve(app, "GET", "/a.css", other.etag)
+  try testing::assert(stale.Code == 200, "stale ETag is not 200")
+
+  let custom = serve(app, "GET", "/b.css", "")
+  try testing::assert(custom.Header().Get("Cache-Control") == "public, max-age=60", "custom cache policy")
+  testing::pass()
+}
+
+test fn mount_static_and_serve_file_validate_embedded_files() Void!Str {
+  let app = &mut dram::App::new()
+  dope::serve_file(app, "/license.md", bundled, "assets/datastar.LICENSE.md", "text/markdown")
+  dope::serve_file(app, "/gone", bundled, "assets/nope", "text/plain")
+  dope::mount_static(app, bundled)
+
+  let file = serve(app, "GET", "/license.md", "")
+  try testing::assert(file.Code == 200 and file.Header().Get("ETag") != "", "serve_file lacks an ETag")
+  try testing::assert(serve(app, "GET", "/license.md", file.Header().Get("ETag")).Code == 304, "serve_file 304")
+  try testing::assert(serve(app, "GET", "/gone", "").Code == 404, "missing serve_file is not 404")
+
+  let script = serve(app, "GET", "/datastar.js", "")
+  let etag = script.Header().Get("ETag")
+  try testing::assert(script.Code == 200 and etag != "", "mount_static lacks an ETag")
+  try testing::assert(script.Header().Get("Cache-Control") == "no-cache", "mount_static cache policy")
+  let again = serve(app, "GET", "/datastar.js", etag)
+  try testing::assert(again.Code == 304, "mount_static 304")
+  let head = serve(app, "HEAD", "/datastar.js", "")
+  try testing::assert(head.Code == 200 and head.Body.String() == "", "HEAD")
+  try testing::assert(head.Header().Get("Content-Length") == script.Header().Get("Content-Length"), "HEAD length")
+  try testing::assert(serve(app, "GET", "/missing.js", "*").Code == 404, "missing file is not 404")
+  testing::pass()
+}
+
+test fn live_streams_end_when_the_server_shuts_down() Void!Str {
+  let hub = live::Hub::new()
+  let app = &mut dram::App::new()
+  app.get("/live", fn(request, response) {
+    live::stream(request, response, hub, fn(events) {
+      events.send(data: "rev {hub.revision()}")
+    })
+  })
+  let server = try app.bind(port: 0)
+  let served = Chan::new<Bool>(1)
+  async::start(fn() {
+    served.send(server.serve().is_ok())
+  })
+
+  let response = try http::Get("http://{server.address()}/live") -> error { Result::err(error.error()) }
+  for _ in 0..100 {
+    if hub.size() == 1 {
+      break
+    }
+    time::Sleep(10 * time::Millisecond)
+  }
+  try testing::assert(hub.size() == 1, "stream did not subscribe")
+
+  let started = time::Now()
+  try server.shutdown(timeout_ms: 5000)
+  try testing::assert(time::Since(started) < time::Second, "shutdown waited on the live stream")
+  try testing::assert(served.recv().or(false), "serve did not return ok")
+  try testing::assert(hub.size() == 0, "subscription leaked")
+  let body = try io::ReadAll(response.Body) -> error { Result::err(error.error()) }
+  try testing::assert(Str::from(body) == "data: rev 0\n\n", "stream body: {Str::from(body)}")
+  testing::pass()
+}

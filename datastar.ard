@@ -1,5 +1,6 @@
 use ard/embed
 use dram
+use dope
 use dope/html
 use go:encoding/json
 use go:net/url as neturl
@@ -23,18 +24,27 @@ private fn mode_name(mode: Mode) Str {
 
 let assets = embed::fs(["assets/datastar.js"])
 
-/// Serve the bundled Datastar client at `/_dope/datastar.js`.
+let script = dope::Asset::new(
+  assets.read_file("assets/datastar.js").expect("bundled datastar.js"),
+  "text/javascript; charset=utf-8",
+)
+
+/// Serve the bundled Datastar client at `/_dope/datastar.js`. Requests
+/// carrying the current `?v=` version (as `client()` emits) may be cached
+/// for a year; others revalidate.
 fn mount(app: &mut dram::App) {
   app.get("/_dope/datastar.js", fn(request: dram::Request, response: &mut dram::Response) {
-    let body = assets.read_file("assets/datastar.js").expect("bundled datastar.js")
-    response.headers.set("Cache-Control", "public, max-age=3600")
-    response.data(200, "text/javascript; charset=utf-8", body)
+    let cache_control = match request.query("v").or("") == script.version() {
+      true => "public, max-age=31536000, immutable",
+      false => "no-cache",
+    }
+    dope::send_asset(request, response, script, cache_control)
   })
 }
 
 /// The script tag that loads the bundled Datastar client.
 fn client() html::Html {
-  html::script(type_: "module", src: "/_dope/datastar.js")
+  html::script(type_: "module", src: "/_dope/datastar.js?v={script.version()}")
 }
 
 // One-shot responses. Datastar applies a text/html reply as an element patch,
