@@ -58,6 +58,32 @@ fn main() {
 - `dope::page(response, html)` replies with a full HTML page;
   `dope::exporting()` is true under `dope export`.
 
+## Using dope in an app
+
+Add dope and Dram as Git dependencies:
+
+```sh
+ard add github.com/akonwi/dope@v0.1.0
+ard add github.com/akonwi/dram@29bb2bc   # the Dram commit dope v0.1.0 pins
+```
+
+Use the same Dram source and commit as dope (see dope's
+[ard.toml](ard.toml)): generated code does `use dram`, and a second Dram
+source (another repo URL, or a path checkout) is a separate package whose
+`dram::App` doesn't match dope's. Ard keeps one commit per Git source, so
+moving your Dram to another commit moves dope's too.
+
+The `dope` CLI must be the same version as the library. Build it from the
+matching tag:
+
+```sh
+git clone --branch v0.1.0 https://github.com/akonwi/dope.git
+(cd dope/cmd/dope && go build -o ../../bin/dope .)
+```
+
+The examples in this repo depend on dope by path (`../..`) and on Dram from
+Git, at the same commit as dope.
+
 ## Hypermedia pages: `dope/html` + `dope/datastar`
 
 Components are plain Ard functions returning `html::Html`. The full page and
