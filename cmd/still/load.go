@@ -8,10 +8,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/akonwi/ard/air"
-	"github.com/akonwi/ard/checker"
-	"github.com/akonwi/ard/diagnostics"
-	"github.com/akonwi/ard/parse"
+	"github.com/akonwi/ard/compiler/air"
+	"github.com/akonwi/ard/compiler/checker"
+	"github.com/akonwi/ard/compiler/diagnostics"
+	"github.com/akonwi/ard/compiler/parse"
 	toml "github.com/pelletier/go-toml/v2"
 )
 

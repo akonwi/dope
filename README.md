@@ -312,6 +312,7 @@ Go (`ffi/rpcargs`) and then decodes it with `encoding/json` as before.
 ./bin/still build examples/todos --out bin/todos   # ship: one binary
 ./bin/still export examples/site --out dist    # static files for any host
 ./bin/still gen examples/todos                 # just regenerate the RPC layer
+./bin/still version                            # still 0.1.0 (needs Ard >= 0.49.0)
 ard test html_test.ard                         # html/datastar unit tests (also live_test.ard)
 ```
 
@@ -357,6 +358,23 @@ Type-check the frontend and `e2e/*.check.ts` against the generated types
 cd examples/todos && tsc -p .
 ```
 
+## Versions
+
+The still library and the `still` CLI share one version, `current` in
+[version.ard](version.ard) (also readable from Ard as `still/version::current`).
+The CLI embeds that file and the library's [ard.toml](ard.toml), so neither
+value is repeated in Go:
+
+- `gen`, `build`, `dev` and `export` resolve the app's dependencies and
+  refuse a still library (direct or transitive, path or Git) with another
+  version, or none.
+- `build`, `dev` and `export` run the installed `ard` (or `$STILL_ARD`) and
+  refuse one that doesn't satisfy still's `ard = ">= 0.49.0"`; newer Ard is
+  fine. `dev` checks before it starts serving.
+- The generator links the Ard compiler as a library, pinned in
+  `cmd/still/go.mod` (`github.com/akonwi/ard/compiler v0.49.0`).
+- `still version` prints both.
+
 ## Spike findings
 
 - **Compiler as a library works.** `checker` + `air.LowerModulesWithOptions`
@@ -366,6 +384,13 @@ cd examples/todos && tsc -p .
   imports the generated code) can check.
 - AIR lists closures as module functions (`anon_func_*`); the checker's public
   symbol table filters them out.
+- The compiler's Go module is `github.com/akonwi/ard/compiler` from v0.49.0
+  (tags `compiler/vX.Y.Z`), which is also the first release with
+  `ProjectInfo.ImportPath`. The CLI's embedded compiler and the installed
+  `ard` are separate, hence the version check. Ard manifests have no version
+  field and path dependencies lock none, so still keeps its own in
+  `version.ard`; a Go file at the package root (embedding it) doesn't bother
+  Ard.
 - Dependency modules lower under `_pkg_<hash>/<name>`;
   `checker.ProjectInfo.ImportPath` maps them back to the path the app
   imports them by (`geometry/units`). Transitive dependencies have none.

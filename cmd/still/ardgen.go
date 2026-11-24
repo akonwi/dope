@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/akonwi/ard/air"
+	"github.com/akonwi/ard/compiler/air"
 )
 
 // ardGen writes gen/rpc.ard: argument structs, decoding, dispatch, and

@@ -4,6 +4,11 @@
 //	still build [app-dir] [--out FILE] [-- ARD-BUILD-FLAGS...]
 //	still dev   [app-dir] [--port N]      rebuild, restart, and live-reload on change
 //	still export [app-dir] [--out DIR] [--route PATH]...  render to static files
+//	still version                         print still's version
+//
+// The CLI and the still library share one version (version.ard); every
+// command refuses an app whose still library has another. build, dev and
+// export also refuse an installed Ard older than still's ard.toml allows.
 //
 // Every public function in the app's rpc/*.ard modules becomes a POST
 // endpoint at /_rpc/<module>.<function>. Generation writes:
@@ -24,14 +29,15 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"github.com/akonwi/ard/diagnostics"
+	"github.com/akonwi/ard/compiler/diagnostics"
 )
 
 const usage = `usage:
   still gen   [app-dir]
   still build [app-dir] [--out FILE] [-- ARD-BUILD-FLAGS...]
   still dev   [app-dir] [--port N]
-  still export [app-dir] [--out DIR] [--route PATH]...`
+  still export [app-dir] [--out DIR] [--route PATH]...
+  still version`
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -88,6 +94,10 @@ func run(args []string) error {
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
+	if args[0] == "version" || args[0] == "--version" {
+		printVersion()
+		return nil
+	}
 	opts, err := parseOptions(args[1:])
 	if err != nil {
 		return err
@@ -95,6 +105,20 @@ func run(args []string) error {
 	a, err := findApp(opts.dir)
 	if err != nil {
 		return err
+	}
+	switch args[0] {
+	case "gen", "build", "dev", "export":
+	default:
+		return errors.New(usage)
+	}
+	if err := checkStill(a.Dir); err != nil {
+		return err
+	}
+	if args[0] != "gen" {
+		// Before dev starts serving, so a too-old Ard fails fast.
+		if err := checkArd(ardBinary()); err != nil {
+			return err
+		}
 	}
 	switch args[0] {
 	case "gen":
@@ -183,13 +207,15 @@ func writeIfChanged(path, content string) error {
 
 // build generates the RPC layer and compiles main.ard into one binary.
 func build(a *app, out string, extra []string, diag io.Writer) error {
+	// Re-checked on every build: under still dev, ard.toml or a path
+	// dependency's version.ard can change.
+	if err := checkStill(a.Dir); err != nil {
+		return err
+	}
 	if _, err := generate(a, diag); err != nil {
 		return err
 	}
-	ard := os.Getenv("STILL_ARD")
-	if ard == "" {
-		ard = "ard"
-	}
+	ard := ardBinary()
 	cmd := exec.Command(ard, append([]string{"build", "main.ard", "--out", out}, extra...)...)
 	cmd.Dir = a.Dir
 	cmd.Stdout = diag

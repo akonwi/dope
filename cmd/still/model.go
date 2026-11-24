@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/akonwi/ard/air"
-	"github.com/akonwi/ard/checker"
+	"github.com/akonwi/ard/compiler/air"
+	"github.com/akonwi/ard/compiler/checker"
 )
 
 // A procedure is one public function in an rpc module.

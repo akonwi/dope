@@ -22,7 +22,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/akonwi/ard/diagnostics"
+	"github.com/akonwi/ard/compiler/diagnostics"
 	toml "github.com/pelletier/go-toml/v2"
 )
 

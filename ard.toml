@@ -1,5 +1,5 @@
 name = "still"
-ard = ">= 0.48.0"
+ard = ">= 0.49.0"
 
 [dependencies]
 dram = { path = "../dram" }
