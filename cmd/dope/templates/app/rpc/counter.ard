@@ -1,0 +1,35 @@
+// Every public function in rpc/*.ard is callable from the browser through
+// the generated, typed client (gen/client/rpc.js). Pages can call them
+// directly too: they are plain Ard functions.
+use dope/live
+use go:sync
+
+/// Published after every change, so open pages and watchers update.
+let changes = live::Hub::new()
+
+let lock = &mut sync::Mutex{}
+mut count = 0
+
+/// The current count.
+fn current() Int {
+  lock.Lock()
+  defer lock.Unlock()
+  count
+}
+
+/// Add `by` to the count and return the new count.
+fn increment(by: Int) Int {
+  lock.Lock()
+  defer lock.Unlock()
+  count =+ by
+  changes.publish()
+  count
+}
+
+/// The count now and after every change: returning a `live::Watch` gives
+/// the client a subscription instead of a one-shot call.
+fn watch() live::Watch<Int> {
+  live::watch(changes, fn() {
+    current()
+  })
+}

@@ -1,5 +1,6 @@
 // Command dope builds and serves Ard web apps.
 //
+//	dope new   <dir> [--name NAME] [--local DOPE-DIR] [--no-git]  create an app
 //	dope gen   [app-dir]                 generate the typed RPC layer
 //	dope build [app-dir] [--out FILE] [-- ARD-BUILD-FLAGS...]
 //	dope dev   [app-dir] [--port N]      rebuild, restart, and live-reload on change
@@ -33,6 +34,7 @@ import (
 )
 
 const usage = `usage:
+  dope new   <dir> [--name NAME] [--local DOPE-DIR] [--no-git]
   dope gen   [app-dir]
   dope build [app-dir] [--out FILE] [-- ARD-BUILD-FLAGS...]
   dope dev   [app-dir] [--port N]
@@ -97,6 +99,13 @@ func run(args []string) error {
 	if args[0] == "version" || args[0] == "--version" {
 		printVersion()
 		return nil
+	}
+	if args[0] == "new" {
+		opts, err := parseNewOptions(args[1:])
+		if err != nil {
+			return err
+		}
+		return scaffold(opts, os.Stderr)
 	}
 	opts, err := parseOptions(args[1:])
 	if err != nil {

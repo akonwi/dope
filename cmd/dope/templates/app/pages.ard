@@ -1,0 +1,69 @@
+// Server-rendered pages: HTML from dope/html, made interactive with Datastar
+// (dope/datastar), which patches the page with HTML the server sends back.
+use dope
+use dope/datastar as ds
+use dope/html as h
+use dope/live
+use dram
+use __APP__/rpc/counter
+
+fn register(app: &mut dram::App) {
+  // Serves the Datastar client at /_dope/datastar.js.
+  ds::mount(app)
+
+  app.get("/", fn(request: dram::Request, response: &mut dram::Response) {
+    dope::page(response, page(counter::current()))
+  })
+
+  // The button posts here. Nothing to reply: the live stream below pushes
+  // the new count to every open page, this one included.
+  app.post("/increment", fn(request: dram::Request, response: &mut dram::Response) {
+    let _ = counter::increment(1)
+    ds::respond_nothing(response)
+  })
+
+  // Each open page keeps this stream; after every change it morphs in the
+  // fresh count (matched by its id).
+  app.get("/live", fn(request: dram::Request, response: &mut dram::Response) {
+    live::stream(request, response, counter::changes, fn(events) {
+      ds::patch_elements(events, count("count", counter::current()))
+    })
+  })
+}
+
+fn page(current: Int) h::Html {
+  h::document(
+    "__APP__",
+    head: [h::stylesheet("/style.css"), ds::client()],
+    body: [
+      h::main(
+        children: [
+          h::h1(text: "__APP__"),
+          h::p(class: "sub", text: "A dope app. Open it in two tabs: both counters are live."),
+          h::section(
+            attrs: [ds::init(ds::get("/live"))],
+            children: [
+              h::h2(text: "Datastar"),
+              h::p(class: "sub", text: "Rendered in pages.ard; the button posts to /increment."),
+              count("count", current),
+              h::button(id: "increment", text: "+1", attrs: [ds::on("click", ds::post("/increment"))]),
+            ],
+          ),
+          h::section(
+            children: [
+              h::h2(text: "Typed RPC"),
+              h::p(class: "sub", text: "public/app.js calls rpc/counter.ard through the generated client."),
+              count("rpc-count", current),
+              h::button(id: "decrement", text: "−1"),
+            ],
+          ),
+        ],
+      ),
+      h::script(type_: "module", src: "/app.js"),
+    ],
+  )
+}
+
+fn count(id: Str, value: Int) h::Html {
+  h::p(id: id, class: "count", text: "{value}")
+}

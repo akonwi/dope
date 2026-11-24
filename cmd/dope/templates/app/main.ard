@@ -1,0 +1,20 @@
+use ard/embed
+
+use dope
+use dram
+use __APP__/gen/rpc
+use __APP__/pages
+
+/// public/, compiled into the binary. Under `dope dev` it is read from disk.
+let public = embed::fs(["public"])
+
+fn main() {
+  let app = &mut dram::App::new()
+  pages::register(app)
+  // Every function in rpc/*.ard, at /_rpc/<module>.<function>, plus the
+  // generated browser client at /_dope/rpc.js. `dope gen` writes gen/rpc.ard.
+  rpc::register(app)
+  dope::mount_static(app, public)
+  // $PORT when set (`dope dev` sets it), otherwise 3000.
+  dope::listen(app, 3000)
+}

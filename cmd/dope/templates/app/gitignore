@@ -1,0 +1,7 @@
+# Written by `dope gen` (and every build)
+/gen/
+/.dope-entry.ard
+# Build output
+/ard-out/
+/__APP__
+/dist/

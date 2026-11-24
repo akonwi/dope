@@ -60,6 +60,49 @@ fn main() {
 
 ## Using dope in an app
 
+Build the `dope` CLI from the release you want (it must be the same version
+as the library):
+
+```sh
+git clone --branch v0.1.0 https://github.com/akonwi/dope.git
+(cd dope/cmd/dope && go build -o ../../bin/dope .)
+```
+
+Then create an app and run it:
+
+```sh
+dope new myapp      # package name from the directory ('-' becomes '_'), or --name
+cd myapp
+dope dev            # http://localhost:3000
+dope build          # ./myapp, one binary
+```
+
+`dope new <dir>` needs Ard >= 0.49.0, Git access to dope and Dram, and an
+empty or missing `<dir>`. It writes:
+
+- `main.ard` (routes, generated RPC, `public/`, `dope::listen`),
+  `pages.ard` (a Datastar page kept live with `live::stream`),
+  `rpc/counter.ard` (`current`, `increment`, and a `live::Watch` subscription),
+  `public/app.js` (the typed client, `// @ts-check`) and `public/style.css`;
+- `ard.toml` + `ard.lock`, via `ard add github.com/akonwi/dope@v<CLI version>`
+  and `ard add` of the Dram source and commit from dope's own
+  [ard.toml](ard.toml), so the two can't drift;
+- `.gitignore` (`gen/`, `ard-out/`, `.dope-entry.ard`, the binary, `dist/`),
+  `tsconfig.json` (maps `/_dope/rpc.js` to the generated types), a README;
+- `gen/`, by running `dope gen`, and a Git repository (`git init`, no
+  commit; skipped inside an existing work tree or with `--no-git`).
+
+It builds the app in a temporary sibling directory and moves it into place
+only when every step succeeded, so a failure leaves `<dir>` as it was.
+`--local DOPE-DIR` uses a dope checkout by path instead of the Git tag (for
+working on dope itself, or a version that isn't tagged yet); Dram still
+comes from Git at that checkout's pin, and its Ard requirement applies. The
+template lives in [cmd/dope/templates/app](cmd/dope/templates/app) and is
+embedded in the CLI; `DOPE_NEW_E2E=local` (or `git`) `go test ./...`
+scaffolds, builds, serves and requests it.
+
+### By hand
+
 Add dope and Dram as Git dependencies:
 
 ```sh
@@ -72,14 +115,6 @@ Use the same Dram source and commit as dope (see dope's
 source (another repo URL, or a path checkout) is a separate package whose
 `dram::App` doesn't match dope's. Ard keeps one commit per Git source, so
 moving your Dram to another commit moves dope's too.
-
-The `dope` CLI must be the same version as the library. Build it from the
-matching tag:
-
-```sh
-git clone --branch v0.1.0 https://github.com/akonwi/dope.git
-(cd dope/cmd/dope && go build -o ../../bin/dope .)
-```
 
 The examples in this repo depend on dope by path (`../..`) and on Dram from
 Git, at the same commit as dope.
@@ -334,6 +369,7 @@ Go (`ffi/rpcargs`) and then decodes it with `encoding/json` as before.
 ```sh
 (cd cmd/dope && go build -o ../../bin/dope .)
 
+./bin/dope new /tmp/myapp                     # scaffold an app (see above)
 ./bin/dope dev examples/todos --port 8091     # develop: http://localhost:8091
 ./bin/dope build examples/todos --out bin/todos   # ship: one binary
 ./bin/dope export examples/site --out dist    # static files for any host
