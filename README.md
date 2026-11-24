@@ -1,7 +1,7 @@
 # dope
 
 A spike of a full-stack web framework for [Ard](https://ard.run): an Ard
-backend on [Dram](../dram), server-rendered HTML made interactive with
+backend on [Dram](https://github.com/akonwi/dram), server-rendered HTML made interactive with
 [Datastar](https://data-star.dev), a generated, fully typed RPC client for
 richer browser code, and the whole site embedded into one binary.
 
@@ -325,7 +325,7 @@ The app's entry point is `main.ard`; it should start with
   `embed::` calls) regenerate, rebuild, and swap the process. The old process
   serves during the build and requests are held during the swap, so the
   browser never sees a refused connection. Path dependencies in `ard.toml`
-  (e.g. dope and dram themselves) are watched too.
+  (e.g. dope itself, in the examples) are watched too.
 - `public/` changes only reload the browser: under `dope dev` the app reads
   `mount_static`'s directory from disk (`DOPE_DEV_ROOT`).
 - An injected script reloads full pages after each build (Datastar patches
