@@ -225,3 +225,32 @@ func TestSchemaProblems(t *testing.T) {
 		t.Errorf("input problems are rejected input: %v", err)
 	}
 }
+
+func TestIsJSON(t *testing.T) {
+	for _, c := range []struct {
+		contentType string
+		want        bool
+	}{
+		{"application/json", true},
+		{"application/json; charset=utf-8", true},
+		{"Application/JSON;charset=UTF-8", true},
+		{" application/json ", true},
+		{"", false},
+		{"text/plain", false},
+		{"text/plain; charset=utf-8", false},
+		{"application/x-www-form-urlencoded", false},
+		{"multipart/form-data; boundary=x", false},
+		{"application/json-patch+json", false},
+		{"application/jsonx", false},
+		{"application/json; charset", false},
+	} {
+		if got := IsJSON([]string{c.contentType}); got != c.want {
+			t.Errorf("IsJSON(%q) = %v, want %v", c.contentType, got, c.want)
+		}
+	}
+	for _, values := range [][]string{nil, {"application/json", "text/plain"}, {"application/json", "application/json"}} {
+		if IsJSON(values) {
+			t.Errorf("IsJSON(%q) = true, want false", values)
+		}
+	}
+}

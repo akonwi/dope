@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,6 +37,17 @@ func Path(err error) string {
 		return e.Path
 	}
 	return ""
+}
+
+// IsJSON reports whether a request's Content-Type header values are one
+// application/json, in any case and with any parameters (e.g.
+// "application/json; charset=utf-8"). No value, or several, is not JSON.
+func IsJSON(contentType []string) bool {
+	if len(contentType) != 1 {
+		return false
+	}
+	mediaType, _, err := mime.ParseMediaType(contentType[0])
+	return err == nil && mediaType == "application/json"
 }
 
 // Decode checks the JSON arguments in data against the parameters of

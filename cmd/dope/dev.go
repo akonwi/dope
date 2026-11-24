@@ -33,7 +33,10 @@ import (
 //   - public/ changes only reload the browser; the app reads public/ from
 //     disk under DOPE_DEV_ROOT.
 //   - Failed builds are shown in the browser until the next good build.
-func dev(a *app, port int) error {
+//
+// The proxy listens on host, 127.0.0.1 unless --host says otherwise: build
+// errors show source, so it stays off other interfaces by default.
+func dev(a *app, host string, port int) error {
 	tmp, err := os.MkdirTemp("", "dope-dev-")
 	if err != nil {
 		return err
@@ -43,13 +46,13 @@ func dev(a *app, port int) error {
 	s := &devServer{app: a, tmp: tmp, clients: map[chan string]struct{}{}}
 	s.ready = make(chan struct{})
 
-	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	listener, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
 		return err
 	}
 	server := &http.Server{Handler: s}
 	go server.Serve(listener)
-	fmt.Printf("dope dev: http://localhost:%d (watching %s)\n", port, a.Dir)
+	fmt.Printf("dope dev: %s (watching %s)\n", devURL(host, port), a.Dir)
 
 	s.rebuild()
 	trigger := make(chan bool, 1) // true = rebuild, false = reload only
@@ -75,6 +78,15 @@ func dev(a *app, port int) error {
 			return nil
 		}
 	}
+}
+
+// devURL is where the dev server can be opened: localhost for loopback and
+// wildcard hosts (the latter also listen on every other interface).
+func devURL(host string, port int) string {
+	if ip := net.ParseIP(host); host == "" || host == "localhost" || ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
+		host = "localhost"
+	}
+	return "http://" + net.JoinHostPort(host, strconv.Itoa(port))
 }
 
 type devServer struct {

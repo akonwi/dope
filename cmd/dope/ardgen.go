@@ -150,13 +150,23 @@ func (g *ardGen) handler(b *strings.Builder, p procedure) {
 		method, decode = "get", "dope::decode_query_args"
 	}
 	fmt.Fprintf(b, "  app.%s(\"/_rpc/%s\", fn(request: dram::Request, response: &mut dram::Response) {\n", method, p.Route())
-	fmt.Fprintf(b, "    mut args = %s{}\n", argsStruct(p))
-	fmt.Fprintf(b, "    match %s(request, schema(), %s, &mut args) {\n", decode, ardString(p.Route()))
-	b.WriteString("      err(problem) => dope::reply_bad_input(response, problem),\n")
-	b.WriteString("      ok => {\n")
-	g.reply(b, p, "        ")
-	b.WriteString("      },\n")
-	b.WriteString("    }\n")
+	indent := "    "
+	if method == "post" {
+		// CSRF guard: only JSON, which cross-site forms can't send and
+		// cross-origin fetch can't send without a CORS preflight.
+		b.WriteString("    if dope::require_json(request, response) {\n")
+		indent = "      "
+	}
+	fmt.Fprintf(b, "%smut args = %s{}\n", indent, argsStruct(p))
+	fmt.Fprintf(b, "%smatch %s(request, schema(), %s, &mut args) {\n", indent, decode, ardString(p.Route()))
+	fmt.Fprintf(b, "%s  err(problem) => dope::reply_bad_input(response, problem),\n", indent)
+	fmt.Fprintf(b, "%s  ok => {\n", indent)
+	g.reply(b, p, indent+"    ")
+	fmt.Fprintf(b, "%s  },\n", indent)
+	fmt.Fprintf(b, "%s}\n", indent)
+	if method == "post" {
+		b.WriteString("    }\n")
+	}
 	b.WriteString("  })\n")
 }
 

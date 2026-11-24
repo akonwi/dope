@@ -1,5 +1,6 @@
 // Strict RPC argument decoding: exact status codes and messages over HTTP,
 // and how the generated client surfaces them (RpcError.path, subscriptions).
+import net from "node:net";
 import { chromium } from "playwright";
 const R = process.env.DOPE_URL ?? "http://127.0.0.1:8091";
 const check = (label, ok, detail = "") => {
@@ -8,7 +9,7 @@ const check = (label, ok, detail = "") => {
 };
 
 const post = async (route, body) => {
-  const response = await fetch(`${R}/_rpc/${route}`, { method: "POST", body });
+  const response = await fetch(`${R}/_rpc/${route}`, { method: "POST", headers: { "content-type": "application/json" }, body });
   return { status: response.status, body: await response.json() };
 };
 const get = async (route, args) => {
@@ -79,6 +80,41 @@ const cases = [
   ["malformed JSON to a procedure without parameters", "todos.list", `{x`, 400, rejected("malformed JSON: invalid character 'x' looking for beginning of object key string")],
 ];
 for (const [label, route, body, status, want] of cases) expect(label, await post(route, body), status, want);
+
+// CSRF guard: POST procedures take only JSON. A cross-site <form> can send a
+// JSON-shaped body, but only as text/plain, form-urlencoded or multipart.
+const NOT_JSON = rejected("RPC calls must have Content-Type: application/json");
+const postAs = async (contentType, body = `{"id":999}`) => {
+  const headers = contentType === undefined ? {} : { "content-type": contentType };
+  // A Blob without a type keeps fetch from adding text/plain.
+  const response = await fetch(`${R}/_rpc/todos.toggle`, { method: "POST", headers, body: new Blob([body]) });
+  return { status: response.status, body: await response.json() };
+};
+for (const type of ["text/plain", "text/plain;charset=UTF-8", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x", "application/json-patch+json", "application/jsonx"]) {
+  expect(`Content-Type ${type} refused`, await postAs(type), 415, NOT_JSON);
+}
+expect("missing Content-Type refused", await postAs(undefined), 415, NOT_JSON);
+expect("refused before decoding", await postAs("text/plain", "{bad"), 415, NOT_JSON);
+// Two Content-Type headers (fetch would merge them): refused even when one is JSON.
+const twoTypes = await new Promise((resolve, reject) => {
+  const { hostname, port } = new URL(R);
+  const socket = net.connect(Number(port || 80), hostname, () => {
+    // write, not end: a half-closed connection cancels the request under dope dev.
+    socket.write("POST /_rpc/todos.toggle HTTP/1.1\r\nHost: x\r\nConnection: close\r\n" +
+      "Content-Type: application/json\r\nContent-Type: text/plain\r\nContent-Length: 10\r\n\r\n{\"id\":999}");
+  });
+  let raw = "";
+  socket.on("data", (chunk) => (raw += chunk)).on("end", () => resolve(raw)).on("error", reject);
+});
+check("two Content-Type headers refused -> 415", twoTypes.startsWith("HTTP/1.1 415"), twoTypes.split("\r\n")[0]);
+for (const type of ["application/json", "application/json; charset=utf-8", "Application/JSON;Charset=UTF-8"]) {
+  expect(`Content-Type ${type} accepted`, await postAs(type), 200, { err: { id: 999 } });
+}
+// Datastar actions that change state require its request header.
+for (const [method, path] of [["POST", "/todos"], ["POST", "/todos/999/toggle"], ["DELETE", "/todos/999"]]) {
+  const response = await fetch(R + path, { method, headers: { "content-type": "application/json" }, body: "{}" });
+  check(`${method} ${path} without Datastar-Request -> 403`, response.status === 403, `got ${response.status}`);
+}
 
 // Subscriptions read their arguments from the `args` query parameter.
 expect("subscription: wrong type", await get("todos.watch_search", `{"query":5}`), 400, rejected("query: expected Str, got number", "query"));

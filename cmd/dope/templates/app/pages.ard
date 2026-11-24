@@ -16,10 +16,13 @@ fn register(app: &mut dram::App) {
   })
 
   // The button posts here. Nothing to reply: the live stream below pushes
-  // the new count to every open page, this one included.
+  // the new count to every open page, this one included. require_datastar
+  // rejects other senders, such as cross-site forms (CSRF).
   app.post("/increment", fn(request: dram::Request, response: &mut dram::Response) {
-    let _ = counter::increment(1)
-    ds::respond_nothing(response)
+    if ds::require_datastar(request, response) {
+      let _ = counter::increment(1)
+      ds::respond_nothing(response)
+    }
   })
 
   // Each open page keeps this stream; after every change it morphs in the

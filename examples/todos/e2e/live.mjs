@@ -4,7 +4,7 @@
 import { chromium } from "playwright";
 const R = process.env.DOPE_URL ?? "http://127.0.0.1:8091";
 const rpc = (route, args = {}) =>
-  fetch(`${R}/_rpc/${route}`, { method: "POST", body: JSON.stringify(args) }).then((r) => r.json());
+  fetch(`${R}/_rpc/${route}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(args) }).then((r) => r.json());
 const check = (label, ok) => { console.log((ok ? "PASS " : "FAIL ") + label); if (!ok) process.exitCode = 1; };
 const titles = (page) => page.locator("#list li span").allTextContents();
 const until = async (fn, label, ms = 5000) => {

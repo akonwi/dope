@@ -36,39 +36,48 @@ fn register(app: &mut dram::App) {
     dope::page(response, page())
   })
 
+  // Routes that change state require Datastar's request header, which
+  // cross-site forms can't send (CSRF).
+  //
   // Several patches plus a signal reset: use an event stream.
   app.post("/todos", fn(request: dram::Request, response: &mut dram::Response) {
-    let signals = read(request)
-    let draft = todos::NewTodo{
-      title: signals.title,
-      priority: parse_priority(signals.priority),
-    }
-    match todos::add(draft) {
-      ok => response.sse(fn(stream) {
-        ds::patch_elements(stream, h::fragment([
-          todo_list(todos::search(signals.query)),
-          stats(todos::stats()),
-          error_box(""),
-        ]))
-        ds::patch_signals(stream, ["title": ""])
-      }),
-      err(invalid) => ds::respond(response, error_box("{invalid.field}: {invalid.message}")),
+    if ds::require_datastar(request, response) {
+      let signals = read(request)
+      let draft = todos::NewTodo{
+        title: signals.title,
+        priority: parse_priority(signals.priority),
+      }
+      match todos::add(draft) {
+        ok => response.sse(fn(stream) {
+          ds::patch_elements(stream, h::fragment([
+            todo_list(todos::search(signals.query)),
+            stats(todos::stats()),
+            error_box(""),
+          ]))
+          ds::patch_signals(stream, ["title": ""])
+        }),
+        err(invalid) => ds::respond(response, error_box("{invalid.field}: {invalid.message}")),
+      }
     }
   })
 
   // One patch: a plain text/html reply is enough.
   app.post("/todos/:id/toggle", fn(request: dram::Request, response: &mut dram::Response) {
-    let signals = read(request)
-    match todos::toggle(route_id(request)) {
-      ok => ds::respond(response, list_and_stats(signals.query)),
-      err(missing) => ds::respond(response, error_box("No todo with id {missing.id}")),
+    if ds::require_datastar(request, response) {
+      let signals = read(request)
+      match todos::toggle(route_id(request)) {
+        ok => ds::respond(response, list_and_stats(signals.query)),
+        err(missing) => ds::respond(response, error_box("No todo with id {missing.id}")),
+      }
     }
   })
 
   app.delete("/todos/:id", fn(request: dram::Request, response: &mut dram::Response) {
-    let signals = read(request)
-    todos::remove(route_id(request))
-    ds::respond(response, list_and_stats(signals.query))
+    if ds::require_datastar(request, response) {
+      let signals = read(request)
+      todos::remove(route_id(request))
+      ds::respond(response, list_and_stats(signals.query))
+    }
   })
 
   // Every open page keeps this stream. On each change it pushes the global

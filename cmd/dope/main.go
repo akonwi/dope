@@ -3,7 +3,8 @@
 //	dope new   <dir> [--name NAME] [--local DOPE-DIR] [--no-git]  create an app
 //	dope gen   [app-dir]                 generate the typed RPC layer
 //	dope build [app-dir] [--out FILE] [-- ARD-BUILD-FLAGS...]
-//	dope dev   [app-dir] [--port N]      rebuild, restart, and live-reload on change
+//	dope dev   [app-dir] [--port N] [--host HOST]  rebuild, restart, and live-reload on change;
+//	                                     listens on 127.0.0.1 unless --host says otherwise
 //	dope export [app-dir] [--out DIR] [--route PATH]...  render to static files
 //	dope version                         print dope's version
 //
@@ -37,7 +38,7 @@ const usage = `usage:
   dope new   <dir> [--name NAME] [--local DOPE-DIR] [--no-git]
   dope gen   [app-dir]
   dope build [app-dir] [--out FILE] [-- ARD-BUILD-FLAGS...]
-  dope dev   [app-dir] [--port N]
+  dope dev   [app-dir] [--port N] [--host HOST]
   dope export [app-dir] [--out DIR] [--route PATH]...
   dope version`
 
@@ -54,25 +55,32 @@ type options struct {
 	dir    string
 	out    string
 	port   int
+	host   string
 	routes []string
 	extra  []string
 }
 
 func parseOptions(args []string) (options, error) {
-	opts := options{dir: ".", port: 3000}
+	opts := options{dir: ".", port: 3000, host: "127.0.0.1"}
 	positional := 0
 	for i := 0; i < len(args); i++ {
 		switch arg := args[i]; {
 		case arg == "--":
 			opts.extra = args[i+1:]
 			return opts, nil
-		case arg == "--out" || arg == "--port" || arg == "--route":
+		case arg == "--out" || arg == "--port" || arg == "--host" || arg == "--route":
 			if i+1 >= len(args) {
 				return opts, fmt.Errorf("%s needs a value", arg)
 			}
 			i++
 			if arg == "--out" {
 				opts.out = args[i]
+			} else if arg == "--host" {
+				// An empty host would listen on every interface.
+				if args[i] == "" {
+					return opts, errors.New("--host needs a value, e.g. 127.0.0.1 or 0.0.0.0")
+				}
+				opts.host = args[i]
 			} else if arg == "--route" {
 				opts.routes = append(opts.routes, args[i])
 			} else {
@@ -155,7 +163,7 @@ func run(args []string) error {
 		fmt.Printf("dope: built %s\n", out)
 		return nil
 	case "dev":
-		return dev(a, opts.port)
+		return dev(a, opts.host, opts.port)
 	case "export":
 		out := opts.out
 		if out == "" {

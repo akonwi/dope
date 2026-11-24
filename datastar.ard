@@ -135,6 +135,20 @@ fn is_datastar(request: dram::Request) Bool {
   request.headers.get("Datastar-Request").is_some()
 }
 
+/// Whether the request came from Datastar; otherwise reply 403 and return
+/// false. Guard routes that change state (POST, PUT, PATCH, DELETE) with it:
+/// a cross-site `<form>` can't send the `Datastar-Request` header, and a
+/// cross-origin `fetch` can't without a CORS preflight.
+fn require_datastar(request: dram::Request, response: &mut dram::Response) Bool {
+  match is_datastar(request) {
+    true => true,
+    false => {
+      response.text(403, "Forbidden: not a Datastar request")
+      false
+    },
+  }
+}
+
 // Attributes. Expressions are Datastar expressions, e.g. `$count + 1`.
 
 fn on(event: Str, expression: Str) html::Attr { html::attr("data-on:{event}", expression) }

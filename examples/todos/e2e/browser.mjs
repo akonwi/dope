@@ -10,7 +10,7 @@ const check = (label, ok) => { console.log((ok ? "PASS " : "FAIL ") + label); if
 
 // Start from an empty store, via the RPC API.
 const rpc = (route, args = {}) =>
-  fetch(`${R}/_rpc/${route}`, { method: "POST", body: JSON.stringify(args) }).then((r) => r.json());
+  fetch(`${R}/_rpc/${route}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(args) }).then((r) => r.json());
 for (const todo of (await rpc("todos.list")).ok) await rpc("todos.remove", { id: todo.id });
 const row = (title) => page.locator("#list li", { hasText: title });
 

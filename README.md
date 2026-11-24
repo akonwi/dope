@@ -20,7 +20,8 @@ gen/     ──► embed::fs ──┴► ard build ──► one binary
 ```
 
 - Every public top-level function in `rpc/<module>.ard` becomes
-  `POST /_rpc/<module>.<function>`.
+  `POST /_rpc/<module>.<function>`, which takes only
+  `Content-Type: application/json` (see [Bad input](#bad-input)).
 - `dope gen` loads the app with the Ard compiler (`checker` + `air`), so the
   client's types come from the real checked signatures, not annotations.
 - `dope::mount_static` serves an embedded `public/` for every unmatched GET.
@@ -177,20 +178,32 @@ fn todo_item(todo: todos::Todo) h::Html {
 }
 
 app.delete("/todos/:id", fn(request, response) {
-  todos::remove(route_id(request))
-  ds::respond(response, todo_list(todos::list()))   // one patch: plain text/html
+  if ds::require_datastar(request, response) {       // CSRF guard, see below
+    todos::remove(route_id(request))
+    ds::respond(response, todo_list(todos::list()))  // one patch: plain text/html
+  }
 })
 
 app.post("/todos", fn(request, response) {
-  response.sse(fn(stream) {                          // several: an event stream
-    ds::patch_elements(stream, h::fragment([todo_list(todos::list()), stats(todos::stats())]))
-    ds::patch_signals(stream, ["title": ""])
-  })
+  if ds::require_datastar(request, response) {
+    response.sse(fn(stream) {                        // several: an event stream
+      ds::patch_elements(stream, h::fragment([todo_list(todos::list()), stats(todos::stats())]))
+      ds::patch_signals(stream, ["title": ""])
+    })
+  }
 })
 ```
 
 - `ds::mount(app)` serves a bundled Datastar v1.0.5 at `/_dope/datastar.js`
   (no CDN; `ds::client()` is its script tag).
+- Guard every route that changes state (POST, PUT, PATCH, DELETE) with
+  `if ds::require_datastar(request, response) { ... }`. It replies 403
+  unless the request has the `Datastar-Request` header, which Datastar's
+  actions send and which a cross-site `<form>` can't (and a cross-origin
+  `fetch` can't without a CORS preflight). Don't rely on cookie `SameSite`
+  alone: `Lax` doesn't stop sibling subdomains, `None` stops nothing.
+  `ds::is_datastar(request)` is the check without the reply. Keep GET
+  routes free of side effects.
 - `ds::read_signals(request, &mut target)` decodes the page's signals (query
   string for GET/DELETE, body otherwise).
 - One-shot replies: `ds::respond(response, html, selector:, mode:)`,
@@ -265,6 +278,10 @@ publish on the hub, as JSON `value` events over `GET /_rpc/<module>.<fn>?args=�
 (EventSource, so network drops reconnect automatically). The generator
 recognizes `live::Watch<T>` by its AIR type (a generic instance of dope's
 `Watch`), not by name. The SPA in `examples/todos` is fully live this way.
+
+A watch procedure must not change state. EventSource can't set headers, so
+subscriptions are plain GETs without the `application/json` check that
+guards POST procedures against CSRF; any page can open one.
 
 ### Shared vs per-tab views
 
@@ -366,6 +383,16 @@ gen/rpc.ard as a schema; `dope::decode_args` checks the body against it in
 Go (`ffi/rpcargs`) and then decodes it with `encoding/json` as before.
 `examples/todos/e2e/decoding.mjs` checks the messages above end to end.
 
+POST procedures take only `Content-Type: application/json` (any case, with
+parameters such as `; charset=utf-8`). Anything else, no Content-Type, or
+more than one, is a 415 `{"error": "RPC calls must have Content-Type: application/json"}`
+before any decoding. This is the CSRF guard: a cross-site `<form>` can
+post a JSON-shaped body, but only as `text/plain`, form-urlencoded or
+multipart, and a cross-origin `fetch` with a JSON content type needs a CORS
+preflight, which dope doesn't grant (if your app adds CORS, allow only
+origins you trust). The generated client sends
+`application/json`; other callers (curl, tests) must too.
+
 ## Running in production
 
 `dope build` produces one binary; run it with `PORT` (and optionally `HOST`)
@@ -432,6 +459,7 @@ DOPE_BIN=/tmp/todos DOPE_PORT=8184 bun examples/todos/e2e/production.mjs
 
 ./bin/dope new /tmp/myapp                     # scaffold an app (see above)
 ./bin/dope dev examples/todos --port 8091     # develop: http://localhost:8091
+./bin/dope dev examples/todos --host 0.0.0.0  # ...reachable from other machines
 ./bin/dope build examples/todos --out bin/todos   # ship: one binary
 ./bin/dope export examples/site --out dist    # static files for any host
 ./bin/dope gen examples/todos                 # just regenerate the RPC layer
@@ -442,7 +470,10 @@ ard test html_test.ard                         # html/datastar unit tests (also 
 The app's entry point is `main.ard`; it should start with
 `dope::listen(app, port)`, which honors the `$PORT` that `dope` sets.
 
-`dope dev` runs a proxy on `--port` (default 3000) in front of the app:
+`dope dev` runs a proxy on `--port` (default 3000) in front of the app. It
+listens on `--host`, default `127.0.0.1`: build-error pages show source, so
+pass `--host 0.0.0.0` (or an interface's address) only on a network you
+trust. The app behind it always listens on 127.0.0.1.
 
 - `.ard`, `ard.toml`, Go FFI, or embedded-file changes (paths found in
   `embed::` calls) regenerate, rebuild, and swap the process. The old process

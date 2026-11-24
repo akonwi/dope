@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -151,19 +152,46 @@ func TestSchema(t *testing.T) {
 	}
 }
 
+// Subscriptions are GETs from EventSource, which can't set headers: they
+// take arguments from the query and skip the content type check.
+func TestGeneratedWatchHandler(t *testing.T) {
+	a, m := loadTestApp(t, ordersRPC)
+	g := &ardGen{m: m, app: a, imports: map[string]string{}}
+	for _, path := range a.RPCModules {
+		g.alias(path)
+	}
+	p := m.Procs[0]
+	p.Watch = p.Return
+	var b strings.Builder
+	g.handler(&b, p)
+	out := b.String()
+	want := fmt.Sprintf("  app.get(\"/_rpc/%s\", fn(request: dram::Request, response: &mut dram::Response) {\n"+
+		"    mut args = %s{}\n    match dope::decode_query_args(request, schema(), \"%s\", &mut args) {\n", p.Route(), argsStruct(p), p.Route())
+	if !strings.HasPrefix(out, want) || strings.Contains(out, "require_json") {
+		t.Errorf("watch handler:\n%s\nwant prefix:\n%s", out, want)
+	}
+}
+
 func TestGeneratedHandlers(t *testing.T) {
 	a, m := loadTestApp(t, ordersRPC)
 	out := generateArd(a, m)
 	for _, want := range []string{
 		"private struct OrdersPingArgs {}\n",
 		"private struct OrdersPlaceArgs {\n  order: rpc_orders::Order?,\n  coupon: Str?,\n}\n",
-		"    mut args = OrdersPingArgs{}\n    match dope::decode_args(request, schema(), \"orders.ping\", &mut args) {\n" +
-			"      err(problem) => dope::reply_bad_input(response, problem),\n",
+		// POST procedures accept only JSON (the CSRF guard), then decode.
+		"  app.post(\"/_rpc/orders.ping\", fn(request: dram::Request, response: &mut dram::Response) {\n" +
+			"    if dope::require_json(request, response) {\n" +
+			"      mut args = OrdersPingArgs{}\n      match dope::decode_args(request, schema(), \"orders.ping\", &mut args) {\n" +
+			"        err(problem) => dope::reply_bad_input(response, problem),\n" +
+			"        ok => {\n          response.json(200, [\"ok\": rpc_orders::ping()])\n        },\n      }\n    }\n  })\n",
 		"rpc_orders::place(args.order.expect(\"checked by decode_args\"), args.coupon)",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("generated rpc.ard lacks:\n%s\n--- got ---\n%s", want, out)
 		}
+	}
+	if got, want := strings.Count(out, "dope::require_json("), len(m.Procs); got != want {
+		t.Errorf("%d handlers check the content type, want every POST handler (%d)", got, want)
 	}
 	if strings.Contains(out, "missing argument") {
 		t.Errorf("decode_args reports missing arguments; the handlers should not")

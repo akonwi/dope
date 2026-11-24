@@ -278,6 +278,11 @@ func TestScaffoldE2E(t *testing.T) {
 		var err error
 		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 			req, _ := http.NewRequest(method, base+path, strings.NewReader(body))
+			if strings.HasPrefix(path, "/_rpc/") {
+				req.Header.Set("Content-Type", "application/json")
+			} else if method == "POST" {
+				req.Header.Set("Datastar-Request", "true")
+			}
 			if resp, err = http.DefaultClient.Do(req); err == nil || time.Now().After(deadline) {
 				break
 			}
@@ -303,6 +308,23 @@ func TestScaffoldE2E(t *testing.T) {
 		status, body := get(c.method, c.path, c.body)
 		if status >= 300 || !strings.Contains(body, c.want) {
 			t.Errorf("%s %s: %d %.200q; want %q", c.method, c.path, status, body, c.want)
+		}
+	}
+	// CSRF guards: RPC calls must be JSON, Datastar actions must say so.
+	for _, c := range []struct {
+		path, contentType string
+		status            int
+	}{
+		{"/_rpc/counter.increment", "text/plain", http.StatusUnsupportedMediaType},
+		{"/increment", "application/x-www-form-urlencoded", http.StatusForbidden},
+	} {
+		resp, err := http.Post(base+c.path, c.contentType, strings.NewReader(`{"by":1}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != c.status {
+			t.Errorf("POST %s as %s: %d, want %d", c.path, c.contentType, resp.StatusCode, c.status)
 		}
 	}
 }

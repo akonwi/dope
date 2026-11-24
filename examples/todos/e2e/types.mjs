@@ -9,7 +9,7 @@ const check = (label, ok, detail = "") => {
   if (!ok) process.exitCode = 1;
 };
 const post = async (route, body) => {
-  const response = await fetch(`${R}/_rpc/${route}`, { method: "POST", body });
+  const response = await fetch(`${R}/_rpc/${route}`, { method: "POST", headers: { "content-type": "application/json" }, body });
   return { status: response.status, body: await response.text() };
 };
 const expect = (label, got, status, body) =>
