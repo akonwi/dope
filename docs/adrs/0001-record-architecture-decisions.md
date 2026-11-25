@@ -6,7 +6,7 @@ Accepted
 
 ## Context
 
-dope spans an Ard library (`dope`, `dope/html`, `dope/datastar`, `dope/live`, `dope/markdown`), a Go CLI that links the Ard compiler, generated code in every app, and a browser client. Many of its choices are not visible from the code alone: why procedures are found by convention, why unions can't cross the wire, why Dram is pinned by commit. Some of them depend on decisions recorded elsewhere, in Ard's and Dram's ADRs.
+dope spans an Ard library (`dope`, `dope/html`, `dope/datastar`, `dope/live`), a Go CLI that links the Ard compiler, generated code in every app, and a browser client. Many of its choices are not visible from the code alone: why procedures are found by convention, why unions can't cross the wire, why Dram is pinned by commit. Some of them depend on decisions recorded elsewhere, in Ard's and Dram's ADRs.
 
 Without a decision log, contributors have to reconstruct that reasoning from commits and old conversations, and decisions get revisited without their original context.
 

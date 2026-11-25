@@ -1,9 +1,8 @@
-# Static export and Markdown
+# Static export
 
-`dope export` turns an app into a folder of files for any static host.
-`dope/markdown` renders Markdown content. Together they cover blogs,
-documentation, and other sites that need no server at request time, written
-as an ordinary dope app.
+`dope export` turns an app into a folder of files for any static host. It
+covers blogs, documentation, and other sites that need no server at request
+time, written as an ordinary dope app.
 
 - [Exporting](#exporting)
 - [Routes and links](#routes-and-links)
@@ -110,50 +109,85 @@ When the app answers unknown paths with an HTML 404, the export writes it to
 
 ## Markdown
 
+dope has no Markdown module: the app picks a renderer and calls it from its
+own code. [goldmark](https://github.com/yuin/goldmark) works directly from
+Ard. Add it to the app's `go.mod`, next to `ard.toml`:
+
+```sh
+go mod init myapp                         # once; the module path can be anything
+go get github.com/yuin/goldmark@latest
+go mod download github.com/yuin/goldmark  # records its hash in go.sum
+```
+
+Commit `go.mod` and `go.sum`. `dope build`, `dope dev`, and `dope export`
+build with the versions they pin. Don't run `go mod tidy` unless the app has
+Go files under `ffi/` that import goldmark: Ard code doesn't count as an
+import, so tidy drops the requirement.
+
 ```ard
-use dope/markdown
+use dope/html as h
+use go:bytes
+use go:github.com/yuin/goldmark
+
+fn render(markdown: Str) h::Html {
+  let out = &mut bytes::Buffer{}
+  match goldmark::Convert(markdown.bytes(), out) {
+    ok => h::raw(out.String()),
+    err(error) => h::p(class: "markdown-error", text: error.error()),
+  }
+}
 ```
 
-- `markdown::parse(source)` splits frontmatter from the body and returns a
-  `markdown::Document` with `meta: [Str: Str]` and `body: Str`.
-  `doc.get(key, fallback)` reads a value.
-- `markdown::render(markdown)` renders CommonMark as `h::Html`, ready to use
-  as a child. If rendering fails, it returns a `<p class="markdown-error">`
-  with the message.
-- `markdown::to_html(markdown)` returns the HTML as a `Str!Str`.
+goldmark's defaults are CommonMark with raw HTML dropped, so Markdown can't
+inject markup. Anything more is the app's choice:
 
-Frontmatter is `key: value` lines between `---` fences at the start of the
-file. Values are trimmed and may be quoted. It is not YAML: there are no
-lists or nesting, so split lists yourself:
+- **GFM** (tables, strikethrough, autolinks, task lists): build a converter
+  with `goldmark::New(goldmark::WithExtensions(extension::GFM))`, importing
+  `go:github.com/yuin/goldmark/extension`, and call its `Convert`.
+- **Trusted HTML**: `html.WithUnsafe()` from goldmark's `renderer/html`
+  keeps raw HTML. Ard can't call it directly, so return the configured
+  converter from a small Go file in the app's `ffi/`, imported as
+  `use go:myapp/ffi`. Only use it for Markdown you wrote:
 
-```markdown
----
-title: Hello, dope
-date: 2026-11-02
-tags: dope, ard
----
-dope renders pages with **plain Ard functions**.
-```
+  ```go
+  // ffi/markdown.go
+  package ffi
 
-Rendering uses [goldmark](https://github.com/yuin/goldmark) through dope's
-own `go.mod`, so apps need no Go setup. Raw HTML in Markdown is dropped, so
-Markdown can't inject markup.
+  import (
+  	"github.com/yuin/goldmark"
+  	"github.com/yuin/goldmark/extension"
+  	"github.com/yuin/goldmark/renderer/html"
+  )
+
+  func Trusted() goldmark.Markdown {
+  	return goldmark.New(
+  		goldmark.WithExtensions(extension.GFM),
+  		goldmark.WithRendererOptions(html.WithUnsafe()),
+  	)
+  }
+  ```
+
+- **Front matter**: split it from the body yourself, or use a YAML library
+  the same way.
 
 Content is usually embedded, so the binary and the export carry it:
 
 ```ard
 use ard/embed
-use dope/markdown
 
 let posts_dir = embed::fs(["posts"])
 
-fn post(slug: Str) markdown::Document? {
+fn post_source(slug: Str) Str? {
   match posts_dir.read_text("posts/{slug}.md") {
-    ok(source) => Maybe::new(markdown::parse(source)),
+    ok(source) => Maybe::new(source),
     err => Maybe::new(),
   }
 }
 ```
+
+[examples/site](../examples/site) does all of this in
+[markdown.ard](../examples/site/markdown.ard), with simple `key: value`
+front matter.
 
 ## Example
 

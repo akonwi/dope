@@ -177,8 +177,8 @@ Escaping doesn't make every value safe in its context:
 
 - `h::raw(markup)`, or building `h::Html{value: ...}` directly (the two are
   the same), inserts markup unescaped. Use either only for markup you
-  produced or sanitized, such as `markdown::render` output. To read markup,
-  use `html.to_str()`.
+  produced or sanitized, such as Markdown rendered with raw HTML dropped
+  (goldmark's default). To read markup, use `html.to_str()`.
 - URLs are not checked: `href: "javascript:..."` is still a script.
   Validate user-supplied URLs (for example, allow only `https:` and paths).
   An action URL is still requested as given, so one taken whole from user

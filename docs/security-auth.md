@@ -86,12 +86,16 @@ Dram's check doesn't cover GET, and neither does dope's:
 
 ## Escaping
 
-`dope/html` HTML-escapes text and attribute values, and `markdown::render`
-drops raw HTML from Markdown. Tags and attribute names are checked: an
-invalid one panics. Datastar action URLs (`ds::get`, `ds::post`, ...) have
-`'`, `\`, and control characters percent-encoded, so a path segment from
-user data can't end the expression's string. `h::raw` (or building
-`h::Html` directly, which is the same) bypasses escaping.
+`dope/html` HTML-escapes text and attribute values. Tags and attribute
+names are checked: an invalid one panics. Datastar action URLs (`ds::get`,
+`ds::post`, ...) have `'`, `\`, and control characters percent-encoded, so a
+path segment from user data can't end the expression's string. `h::raw` (or
+building `h::Html` directly, which is the same) bypasses escaping.
+
+Rendered Markdown is inserted with `h::raw`, so it is as safe as the
+renderer's settings. goldmark's defaults drop raw HTML; `html.WithUnsafe()`
+keeps it, which is only for Markdown you wrote. See
+[Markdown](static-export.md#markdown).
 
 Escaping doesn't validate what a value means: URLs (`javascript:`, or an
 action URL pointing at another route), `style:`, and Datastar expressions

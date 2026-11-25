@@ -1,9 +1,12 @@
+// The site's Markdown: front matter, and rendering with goldmark, which this
+// app requires in its own go.mod. dope has no Markdown module; each app picks
+// its renderer and options.
 use go:bytes
-use dope/html
+use dope/html as h
 use go:github.com/yuin/goldmark
 use go:strings
 
-// A Markdown document with optional frontmatter:
+// A post or page: front-matter values and the Markdown body.
 //
 //     ---
 //     title: Hello
@@ -16,13 +19,15 @@ struct Document {
 }
 
 impl Document {
-  // A frontmatter value, or `fallback` when absent.
+  // A front-matter value, or `fallback` when absent.
   fn get(key: Str, fallback: Str) Str {
     self.meta.get(key).or(fallback)
   }
 }
 
-// Split frontmatter (`key: value` lines between `---` fences) from the body.
+// Split front matter (`key: value` lines between `---` fences) from the
+// body. Values are trimmed and may be quoted. This is all the site needs;
+// it is not YAML.
 fn parse(source: Str) Document {
   let text = strings::ReplaceAll(source, "\r\n", "\n")
   let meta = &mut Map::new<Str>()
@@ -48,20 +53,12 @@ fn parse(source: Str) Document {
   }
 }
 
-// Render CommonMark to HTML. Raw HTML in the source is omitted, so
-// untrusted Markdown cannot inject markup.
-fn to_html(markdown: Str) Str!Str {
+// Render CommonMark with goldmark's defaults. Raw HTML in the source is
+// omitted, so Markdown can't inject markup.
+fn render(source: Str) h::Html {
   let out = &mut bytes::Buffer{}
-  match goldmark::Convert(markdown.bytes(), out) {
-    ok => Result::ok(out.String()),
-    err(error) => Result::err(error.error()),
-  }
-}
-
-// Render Markdown as an `html::Html` node.
-fn render(markdown: Str) html::Html {
-  match to_html(markdown) {
-    ok(markup) => html::raw(markup),
-    err(message) => html::p(class: "markdown-error", text: message),
+  match goldmark::Convert(source.bytes(), out) {
+    ok => h::raw(out.String()),
+    err(error) => h::p(class: "markdown-error", text: error.error()),
   }
 }

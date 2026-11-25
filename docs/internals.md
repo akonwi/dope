@@ -19,7 +19,7 @@ recorded in the [ADRs](#decision-records).
 
 ```text
 dope.ard, html.ard, datastar.ard,      the Ard library: dope, dope/html, dope/datastar,
-live.ard, markdown.ard, version.ard    dope/live, dope/markdown, dope/version
+live.ard, version.ard                  dope/live, dope/version
 ffi/rpcargs/                           Go: argument checking, used by dope.ard and the CLI
 assets/datastar.js                     the bundled Datastar client
 version.go                             Go package `dope`: embeds version.ard and ard.toml
@@ -247,9 +247,13 @@ checks the installed `ard` against dope's minimum separately.
 
 ## Go code and dependencies
 
-- **Third-party Go modules** work from a dependency package's own `go.mod`:
-  goldmark is required by dope's, and `dope/markdown` imports it with
-  `use go:github.com/yuin/goldmark`. Apps need no Go setup.
+- **Third-party Go modules** work from the `go.mod` next to a package's
+  `ard.toml`, whether the package is the app or a dependency. Ard bases the
+  build's generated `go.mod` on the app's and adds dependencies'
+  requirements, the app's versions winning. dope's own `go.mod` requires
+  nothing, so apps get no Go modules from dope. examples/site requires
+  goldmark in its own `go.mod`
+  ([ADR 0015](adrs/0015-leave-markdown-to-apps.md)).
 - **A package's own Go code** under `ffi/` is importable from its dependents.
   The generated code and `dope.ard` use
   `use go:github.com/akonwi/dope/ffi/rpcargs`, which resolves through the
@@ -276,3 +280,4 @@ Lasting decisions are recorded in [docs/adrs](adrs/):
 - [0012: Make `dope::listen` Production-Ready by Default](adrs/0012-make-dope-listen-production-ready-by-default.md)
 - [0013: Layer CSRF Guards on Dram's Secure Defaults](adrs/0013-layer-csrf-guards-on-drams-secure-defaults.md)
 - [0014: Validate HTML Names and Encode Datastar Action URLs](adrs/0014-validate-html-names-and-encode-datastar-action-urls.md)
+- [0015: Leave Markdown to Apps](adrs/0015-leave-markdown-to-apps.md)

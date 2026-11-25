@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. Amended by [0015](./0015-leave-markdown-to-apps.md), which removes `dope/markdown`.
 
 ## Context
 

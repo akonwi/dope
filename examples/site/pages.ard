@@ -1,11 +1,11 @@
 use dope
 use dope/datastar as ds
 use dope/html as h
-use dope/markdown
 use dram
 use go:encoding/json
 use go:html as gohtml
 use site/content
+use site/markdown
 use go:strings
 use go:time
 

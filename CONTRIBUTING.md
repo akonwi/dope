@@ -16,12 +16,12 @@
 ## Layout
 
 ```text
-*.ard                  the Ard library (dope, dope/html, dope/datastar, dope/live, dope/markdown)
+*.ard                  the Ard library (dope, dope/html, dope/datastar, dope/live)
 ffi/rpcargs/           Go: RPC argument checking
 cmd/dope/              the CLI, a separate Go module; templates/app is the `dope new` template
 assets/                the bundled Datastar client
 examples/todos/        Datastar and typed-RPC frontends over one rpc module
-examples/site/         a blog, exported to static files
+examples/site/         a blog, exported to static files; renders Markdown with goldmark from its own go.mod
 examples/geometry/     a dependency package, for RPC types from dependencies
 docs/                  guides, internals, and ADRs
 ```

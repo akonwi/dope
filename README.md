@@ -86,8 +86,8 @@ fn main() {
   over an event stream, and an rpc function returning `live::Watch<T>`
   becomes a typed subscription in the client. See [docs/live.md](docs/live.md).
 - **Static export.** `dope export` crawls the app into files for any static
-  host, and `dope/markdown` renders Markdown with frontmatter. See
-  [docs/static-export.md](docs/static-export.md).
+  host. Markdown is the app's choice of library, such as goldmark, called
+  directly from Ard. See [docs/static-export.md](docs/static-export.md).
 - **Security.** Dram's security headers and cross-origin protection are on
   by default. Generated RPC routes add their own CSRF guard, and
   `ds::require_datastar` adds one to Datastar routes. The guide includes a
@@ -114,7 +114,7 @@ Guides:
 - [RPC](docs/rpc.md)
 - [HTML and Datastar](docs/html-datastar.md)
 - [Live updates](docs/live.md)
-- [Static export and Markdown](docs/static-export.md)
+- [Static export](docs/static-export.md)
 - [Security and authentication](docs/security-auth.md)
 - [Production](docs/production.md)
 - [CLI](docs/cli.md)

@@ -1,6 +1,6 @@
 use ard/embed
 
-use dope/markdown
+use site/markdown
 use go:strings
 
 let posts_dir = embed::fs(["posts"])
