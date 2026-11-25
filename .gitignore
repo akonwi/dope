@@ -1,4 +1,5 @@
 /bin/
+/cmd/dope/dope
 ard-out/
 examples/*/gen/
 examples/*/.dope-entry.ard

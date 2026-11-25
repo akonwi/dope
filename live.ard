@@ -3,7 +3,7 @@ use go:encoding/json
 use go:sync
 use go:time
 
-/// Shared state behind a `Hub`. Internal: use `Hub`'s methods.
+// Shared state behind a `Hub`. Internal: use `Hub`'s methods.
 struct HubState {
   lock: sync::Mutex,
   subscribers: [Int: Chan<Int>],
@@ -11,18 +11,23 @@ struct HubState {
   revision: Int,
 }
 
-/// A broadcast point. `publish` wakes every subscriber; bursts of publishes
-/// coalesce into one wake-up per subscriber, and a slow subscriber never
-/// blocks the publisher. Copies of a `Hub` share the same subscribers.
+// A broadcast point. `publish` wakes every subscriber; bursts of publishes
+// coalesce into one wake-up per subscriber, and a slow subscriber never
+// blocks the publisher. Copies of a `Hub` share the same subscribers.
 struct Hub {
   state: &mut HubState,
 }
 
 fn Hub::new() Hub {
-  Hub{state: &mut HubState{lock: sync::Mutex{}, subscribers: [:], next_id: 1, revision: 0}}
+  Hub{state: &mut HubState{
+    lock: sync::Mutex{},
+    subscribers: [:],
+    next_id: 1,
+    revision: 0,
+  }}
 }
 
-/// One subscriber's view of a hub.
+// One subscriber's view of a hub.
 struct Subscription {
   id: Int,
   wakeups: Chan<Int>,
@@ -30,7 +35,7 @@ struct Subscription {
 }
 
 impl Hub {
-  /// Notify every subscriber that something changed.
+  // Notify every subscriber that something changed.
   fn publish() {
     let state = self.state
     state.lock.Lock()
@@ -47,7 +52,7 @@ impl Hub {
     }
   }
 
-  /// How many times `publish` has been called.
+  // How many times `publish` has been called.
   fn revision() Int {
     let state = self.state
     state.lock.Lock()
@@ -63,10 +68,14 @@ impl Hub {
     state.next_id =+ 1
     let wakeups = Chan::new<Int>(1)
     state.subscribers.set(id, wakeups)
-    Subscription{id: id, wakeups: wakeups, hub: self}
+    Subscription{
+      id: id,
+      wakeups: wakeups,
+      hub: self,
+    }
   }
 
-  /// The current number of subscribers.
+  // The current number of subscribers.
   fn size() Int {
     let state = self.state
     state.lock.Lock()
@@ -84,11 +93,16 @@ impl Subscription {
   }
 }
 
-/// Keep an event stream open and call `render` once now and again after
-/// every `hub.publish()`. `render` returns false when the client is gone.
-/// The stream ends when the client disconnects or the server shuts down;
-/// Datastar reconnects automatically.
-fn stream(request: dram::Request, response: &mut dram::Response, hub: Hub, render: fn(&mut dram::EventStream) Bool) {
+// Keep an event stream open and call `render` once now and again after
+// every `hub.publish()`. `render` returns false when the client is gone.
+// The stream ends when the client disconnects or the server shuts down;
+// Datastar reconnects automatically.
+fn stream(
+  request: dram::Request,
+  response: &mut dram::Response,
+  hub: Hub,
+  render: fn(&mut dram::EventStream) Bool,
+) {
   response.sse(fn(events) {
     let subscription = hub.subscribe()
     defer subscription.close()
@@ -103,13 +117,13 @@ fn stream(request: dram::Request, response: &mut dram::Response, hub: Hub, rende
   })
 }
 
-/// A value that changes over time: `compute` is re-run after every publish
-/// on `hub`. Return one from an rpc function to give the generated client a
-/// typed subscription instead of a one-shot call:
-///
-///     fn watch_stats() live::Watch<Stats> {
-///       live::watch(changes, fn() { stats() })
-///     }
+// A value that changes over time: `compute` is re-run after every publish
+// on `hub`. Return one from an rpc function to give the generated client a
+// typed subscription instead of a one-shot call:
+//
+//     fn watch_stats() live::Watch<Stats> {
+//       live::watch(changes, fn() { stats() })
+//     }
 struct Watch {
   hub: Hub,
   compute: fn() $T,
@@ -119,8 +133,8 @@ fn watch(hub: Hub, compute: fn() $T) Watch<$T> {
   Watch{hub: hub, compute: compute}
 }
 
-/// Stream a watch as JSON `value` events: the current value now, then a
-/// fresh one after every publish. Used by generated rpc code.
+// Stream a watch as JSON `value` events: the current value now, then a
+// fresh one after every publish. Used by generated rpc code.
 fn serve(request: dram::Request, response: &mut dram::Response, watched: Watch<$T>) {
   stream(request, response, watched.hub, fn(events) {
     match json::Marshal(watched.compute()) {

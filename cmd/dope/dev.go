@@ -265,6 +265,11 @@ func (s *devServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.errorPage(w, buildErr)
 		return
 	}
+	// The transport forwards the request body while the response streams
+	// back. By default the server closes the request body once the response
+	// starts (an SSE reply starts at once); the transport's final read of
+	// the body then fails, and it drops the upstream connection mid-reply.
+	http.NewResponseController(w).EnableFullDuplex()
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)

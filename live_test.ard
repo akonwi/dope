@@ -1,5 +1,6 @@
 use ard/async
 use ard/testing
+
 use dope/live
 use go:time
 
@@ -48,7 +49,9 @@ test fn copies_share_subscribers() Void!Str {
   let hub = live::Hub::new()
   let copy = hub
   let sub = copy.subscribe()
-  async::start(fn() { hub.publish() })
+  async::start(fn() {
+    hub.publish()
+  })
   try testing::assert(woke(sub), "publish through original wakes copy's subscriber")
   testing::pass()
 }

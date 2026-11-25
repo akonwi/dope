@@ -10,7 +10,7 @@ import (
 func TestParseDopeVersion(t *testing.T) {
 	good := map[string]string{
 		"let current = \"0.1.0\"\n":                      "0.1.0",
-		"/// doc\nlet current: Str = \"1.20.3\"\n":       "1.20.3",
+		"// doc\nlet current: Str = \"1.20.3\"\n":       "1.20.3",
 		"let current = \"0.2.0-rc1\"":                    "0.2.0-rc1",
 		"let other = \"9.9.9\"\nlet current = \"0.3.0\"": "0.3.0",
 	}

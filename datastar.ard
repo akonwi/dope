@@ -1,13 +1,23 @@
 use ard/embed
-use dram
+
 use dope
 use dope/html
+use dram
 use go:encoding/json
 use go:net/url as neturl
 use go:strings
 
-/// How patched elements are applied to the page.
-enum Mode { outer, inner, replace, prepend, append, before, after, remove }
+// How patched elements are applied to the page.
+enum Mode {
+  outer,
+  inner,
+  replace,
+  prepend,
+  append,
+  before,
+  after,
+  remove,
+}
 
 private fn mode_name(mode: Mode) Str {
   match mode {
@@ -29,9 +39,9 @@ let script = dope::Asset::new(
   "text/javascript; charset=utf-8",
 )
 
-/// Serve the bundled Datastar client at `/_dope/datastar.js`. Requests
-/// carrying the current `?v=` version (as `client()` emits) may be cached
-/// for a year; others revalidate.
+// Serve the bundled Datastar client at `/_dope/datastar.js`. Requests
+// carrying the current `?v=` version (as `client()` emits) may be cached
+// for a year; others revalidate.
 fn mount(app: &mut dram::App) {
   app.get("/_dope/datastar.js", fn(request: dram::Request, response: &mut dram::Response) {
     let cache_control = match request.query("v").or("") == script.version() {
@@ -42,7 +52,7 @@ fn mount(app: &mut dram::App) {
   })
 }
 
-/// The script tag that loads the bundled Datastar client.
+// The script tag that loads the bundled Datastar client.
 fn client() html::Html {
   html::script(type_: "module", src: "/_dope/datastar.js?v={script.version()}")
 }
@@ -50,8 +60,8 @@ fn client() html::Html {
 // One-shot responses. Datastar applies a text/html reply as an element patch,
 // so handlers that change one thing need no event stream.
 
-/// Reply with elements to morph into the page by their ids, or patched at
-/// `selector` using `mode` (default `Mode::outer`).
+// Reply with elements to morph into the page by their ids, or patched at
+// `selector` using `mode` (default `Mode::outer`).
 fn respond(response: &mut dram::Response, content: html::Html, selector: Str?, mode: Mode?) {
   match selector {
     target => response.headers.set("datastar-selector", target),
@@ -64,21 +74,21 @@ fn respond(response: &mut dram::Response, content: html::Html, selector: Str?, m
   response.data(200, "text/html; charset=utf-8", content.value.bytes())
 }
 
-/// Reply with signals to merge into the page's signal store.
+// Reply with signals to merge into the page's signal store.
 fn respond_signals(response: &mut dram::Response, signals: Any) {
   response.json(200, signals)
 }
 
-/// Reply with no changes.
+// Reply with no changes.
 fn respond_nothing(response: &mut dram::Response) {
   response.data(204, "text/html; charset=utf-8", [])
 }
 
 // Event streams, for several patches or long-lived updates.
 
-/// Morph elements into the page by their ids, or patch them at `selector`
-/// using `mode` (default `Mode::outer`). Returns false once the client has
-/// gone away.
+// Morph elements into the page by their ids, or patch them at `selector`
+// using `mode` (default `Mode::outer`). Returns false once the client has
+// gone away.
 fn patch_elements(stream: &mut dram::EventStream, content: html::Html, selector: Str?, mode: Mode?) Bool {
   let lines = &mut List::new<Str>()
   match selector {
@@ -95,12 +105,12 @@ fn patch_elements(stream: &mut dram::EventStream, content: html::Html, selector:
   stream.send(data: strings::Join(lines.*, "\n"), event: "datastar-patch-elements")
 }
 
-/// Remove the elements matching `selector`.
+// Remove the elements matching `selector`.
 fn remove_elements(stream: &mut dram::EventStream, selector: Str) Bool {
   patch_elements(stream, html::empty(), selector: selector, mode: Mode::remove)
 }
 
-/// Merge `signals` (anything JSON-encodable) into the page's signal store.
+// Merge `signals` (anything JSON-encodable) into the page's signal store.
 fn patch_signals(stream: &mut dram::EventStream, signals: Any) Bool {
   let encoded = json::Marshal(signals).expect("signals must be JSON-encodable")
   stream.send(data: prefix_lines("signals", Str::from(encoded)), event: "datastar-patch-signals")
@@ -116,9 +126,9 @@ private fn prefix_lines(prefix: Str, body: Str) Str {
 
 // Reading signals.
 
-/// Decode the signals Datastar sent with a request into `target` (a `&mut`
-/// struct). GET and DELETE carry them in the `datastar` query parameter;
-/// other methods in the JSON body.
+// Decode the signals Datastar sent with a request into `target` (a `&mut`
+// struct). GET and DELETE carry them in the `datastar` query parameter;
+// other methods in the JSON body.
 fn read_signals(request: dram::Request, target: Any) Void!Str {
   let raw = match request.method == "GET" or request.method == "DELETE" {
     true => request.query("datastar").or("{{}}"),
@@ -130,15 +140,15 @@ fn read_signals(request: dram::Request, target: Any) Void!Str {
   }
 }
 
-/// Whether the request came from Datastar rather than a page load.
+// Whether the request came from Datastar rather than a page load.
 fn is_datastar(request: dram::Request) Bool {
   request.headers.get("Datastar-Request").is_some()
 }
 
-/// Whether the request came from Datastar; otherwise reply 403 and return
-/// false. Guard routes that change state (POST, PUT, PATCH, DELETE) with it:
-/// a cross-site `<form>` can't send the `Datastar-Request` header, and a
-/// cross-origin `fetch` can't without a CORS preflight.
+// Whether the request came from Datastar; otherwise reply 403 and return
+// false. Guard routes that change state (POST, PUT, PATCH, DELETE) with it:
+// a cross-site `<form>` can't send the `Datastar-Request` header, and a
+// cross-origin `fetch` can't without a CORS preflight.
 fn require_datastar(request: dram::Request, response: &mut dram::Response) Bool {
   match is_datastar(request) {
     true => true,
@@ -151,44 +161,76 @@ fn require_datastar(request: dram::Request, response: &mut dram::Response) Bool 
 
 // Attributes. Expressions are Datastar expressions, e.g. `$count + 1`.
 
-fn on(event: Str, expression: Str) html::Attr { html::attr("data-on:{event}", expression) }
-fn bind(signal: Str) html::Attr { html::flag("data-bind:{signal}") }
-/// Declare signals with their initial values: anything JSON-encodable, e.g.
-/// `ds::signals(["query": ""])` or a struct.
+fn on(event: Str, expression: Str) html::Attr {
+  html::attr("data-on:{event}", expression)
+}
+fn bind(signal: Str) html::Attr {
+  html::flag("data-bind:{signal}")
+}
+// Declare signals with their initial values: anything JSON-encodable, e.g.
+// `ds::signals(["query": ""])` or a struct.
 fn signals(initial: Any) html::Attr {
   let encoded = json::Marshal(initial).expect("signals must be JSON-encodable")
   html::attr("data-signals", Str::from(encoded))
 }
-fn text(expression: Str) html::Attr { html::attr("data-text", expression) }
-fn show(expression: Str) html::Attr { html::attr("data-show", expression) }
-fn class(name: Str, expression: Str) html::Attr { html::attr("data-class:{name}", expression) }
-fn attr(name: Str, expression: Str) html::Attr { html::attr("data-attr:{name}", expression) }
-fn init(expression: Str) html::Attr { html::attr("data-init", expression) }
-fn effect(expression: Str) html::Attr { html::attr("data-effect", expression) }
-fn indicator(signal: Str) html::Attr { html::flag("data-indicator:{signal}") }
+fn text(expression: Str) html::Attr {
+  html::attr("data-text", expression)
+}
+fn show(expression: Str) html::Attr {
+  html::attr("data-show", expression)
+}
+fn class(name: Str, expression: Str) html::Attr {
+  html::attr("data-class:{name}", expression)
+}
+fn attr(name: Str, expression: Str) html::Attr {
+  html::attr("data-attr:{name}", expression)
+}
+fn init(expression: Str) html::Attr {
+  html::attr("data-init", expression)
+}
+fn effect(expression: Str) html::Attr {
+  html::attr("data-effect", expression)
+}
+fn indicator(signal: Str) html::Attr {
+  html::flag("data-indicator:{signal}")
+}
 
 // Actions, for use inside attribute expressions. `query` is appended to the
 // URL, URL-encoded and sorted by key: `get("/search", query: ["page": "2"])`.
 
-fn get(url: Str, query: [Str: Str]?) Str { "@get('{with_query(url, query)}')" }
-fn post(url: Str, query: [Str: Str]?) Str { "@post('{with_query(url, query)}')" }
-fn put(url: Str, query: [Str: Str]?) Str { "@put('{with_query(url, query)}')" }
-fn patch(url: Str, query: [Str: Str]?) Str { "@patch('{with_query(url, query)}')" }
-fn delete(url: Str, query: [Str: Str]?) Str { "@delete('{with_query(url, query)}')" }
+fn get(url: Str, query: [Str: Str]?) Str {
+  "@get('{with_query(url, query)}')"
+}
+fn post(url: Str, query: [Str: Str]?) Str {
+  "@post('{with_query(url, query)}')"
+}
+fn put(url: Str, query: [Str: Str]?) Str {
+  "@put('{with_query(url, query)}')"
+}
+fn patch(url: Str, query: [Str: Str]?) Str {
+  "@patch('{with_query(url, query)}')"
+}
+fn delete(url: Str, query: [Str: Str]?) Str {
+  "@delete('{with_query(url, query)}')"
+}
 
 private fn with_query(url: Str, query: [Str: Str]?) Str {
   let params = query.or([:])
   let keys = &mut params.keys()
-  keys.sort(fn(a: Str, b: Str) Bool { strings::Compare(a, b) < 0 })
+  keys.sort(fn(a: Str, b: Str) Bool {
+    strings::Compare(a, b) < 0
+  })
   let pairs = &mut List::new<Str>()
   for key in keys.* {
     pairs.push("{neturl::QueryEscape(key)}={neturl::QueryEscape(params.get(key).or(""))}")
   }
   match pairs.size() == 0 {
     true => url,
-    false => match strings::Contains(url, "?") {
-      true => "{url}&{strings::Join(pairs.*, "&")}",
-      false => "{url}?{strings::Join(pairs.*, "&")}",
+    false => {
+      match strings::Contains(url, "?") {
+        true => "{url}&{strings::Join(pairs.*, "&")}",
+        false => "{url}?{strings::Join(pairs.*, "&")}",
+      }
     },
   }
 }

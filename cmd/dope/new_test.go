@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/akonwi/ard/compiler/formatter"
 	"github.com/akonwi/dope"
 	toml "github.com/pelletier/go-toml/v2"
 )
@@ -110,6 +111,22 @@ func TestRenderTemplate(t *testing.T) {
 		}
 		return err
 	})
+	// The app's own imports sort after dope's here, before them for "my_app".
+	other := t.TempDir()
+	if err := renderTemplate(other, "zz_app"); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{dir, other} {
+		filepath.WalkDir(d, func(path string, entry fs.DirEntry, err error) error {
+			if err == nil && filepath.Ext(path) == ".ard" {
+				src, _ := os.ReadFile(path)
+				if formatted, ferr := formatter.Format(src, path); ferr != nil || string(formatted) != string(src) {
+					t.Errorf("%s is not formatted (%v):\n%s", path, ferr, src)
+				}
+			}
+			return err
+		})
+	}
 	main, _ := os.ReadFile(filepath.Join(dir, "main.ard"))
 	if !strings.Contains(string(main), "use my_app/gen/rpc") {
 		t.Errorf("main.ard:\n%s", main)
@@ -265,7 +282,7 @@ func TestScaffoldE2E(t *testing.T) {
 	port := listener.Addr().(*net.TCPAddr).Port
 	listener.Close()
 	server := exec.Command(binary)
-	server.Env = append(os.Environ(), fmt.Sprintf("PORT=%d", port))
+	server.Env = append(os.Environ(), fmt.Sprintf("PORT=%d", port), "HOST=127.0.0.1")
 	if err := server.Start(); err != nil {
 		t.Fatal(err)
 	}

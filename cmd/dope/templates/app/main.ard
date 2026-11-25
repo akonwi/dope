@@ -1,11 +1,11 @@
 use ard/embed
 
-use dope
-use dram
 use __APP__/gen/rpc
 use __APP__/pages
+use dope
+use dram
 
-/// public/, compiled into the binary. Under `dope dev` it is read from disk.
+// public/, compiled into the binary. Under `dope dev` it is read from disk.
 let public = embed::fs(["public"])
 
 fn main() {

@@ -1,2 +1,5 @@
-/// Units for lengths.
-enum Unit { px, mm }
+// Units for lengths.
+enum Unit {
+  px,
+  mm,
+}

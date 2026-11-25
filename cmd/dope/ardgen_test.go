@@ -183,7 +183,7 @@ func TestGeneratedHandlers(t *testing.T) {
 			"    if dope::require_json(request, response) {\n" +
 			"      mut args = OrdersPingArgs{}\n      match dope::decode_args(request, schema(), \"orders.ping\", &mut args) {\n" +
 			"        err(problem) => dope::reply_bad_input(response, problem),\n" +
-			"        ok => {\n          response.json(200, [\"ok\": rpc_orders::ping()])\n        },\n      }\n    }\n  })\n",
+			"        ok => response.json(200, [\"ok\": rpc_orders::ping()]),\n      }\n    }\n  })\n",
 		"rpc_orders::place(args.order.expect(\"checked by decode_args\"), args.coupon)",
 	} {
 		if !strings.Contains(out, want) {
@@ -192,6 +192,9 @@ func TestGeneratedHandlers(t *testing.T) {
 	}
 	if got, want := strings.Count(out, "dope::require_json("), len(m.Procs); got != want {
 		t.Errorf("%d handlers check the content type, want every POST handler (%d)", got, want)
+	}
+	if formatted := formatArd(out, "gen/rpc.ard"); formatted != out {
+		t.Errorf("generated rpc.ard is not as `ard format` writes it")
 	}
 	if strings.Contains(out, "missing argument") {
 		t.Errorf("decode_args reports missing arguments; the handlers should not")

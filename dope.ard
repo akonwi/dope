@@ -1,11 +1,13 @@
 use ard/async
 use ard/embed
-use dram
-use dope/html
+
 use go:crypto/sha256
+use dope/html
+use dram
 use go:encoding/hex
 use go:encoding/json
 use go:fmt
+use go:github.com/akonwi/dope/ffi/rpcargs
 use go:mime
 use go:net
 use go:os
@@ -16,38 +18,37 @@ use go:strings
 use go:sync
 use go:syscall
 use go:time
-use go:github.com/akonwi/dope/ffi/rpcargs
 
-/// How `listen` logs requests. `$DOPE_LOG` (`text`, `json` or `off`)
-/// overrides it.
+// How `listen` logs requests. `$DOPE_LOG` (`text`, `json` or `off`)
+// overrides it.
 enum Log {
-  /// One line per request: `2025-01-02T15:04:05Z GET /todos 200 1.3ms 512B`.
+  // One line per request: `2025-01-02T15:04:05Z GET /todos 200 1.3ms 512B`.
   text,
-  /// One JSON object per line: time, level, msg, method, path, status,
-  /// bytes, duration_ms.
+  // One JSON object per line: time, level, msg, method, path, status,
+  // bytes, duration_ms.
   json,
-  /// No request log. Panics are still reported on stderr.
+  // No request log. Panics are still reported on stderr.
   off,
 }
 
-/// Serve `app` until SIGINT or SIGTERM, then shut down gracefully.
-///
-/// - Address: `$PORT` when set (`dope dev`, `export` and most hosts set it),
-///   otherwise `port`; `$HOST`, otherwise `host`, otherwise `0.0.0.0`, so
-///   the app is reachable inside containers.
-/// - Shutdown: stops accepting, ends live streams (clients reconnect), and
-///   lets in-flight requests finish for up to `shutdown_timeout_ms` (10s),
-///   then returns. Past the deadline remaining connections are closed and
-///   the process exits 1. A second signal stops at once.
-/// - Logging: one line per request on stderr; see `Log`. To log your own
-///   way, pass `log: Log::off` and call `app.on_complete` before `listen`.
-/// - Compression: Dram's `app.compress()`, gzip for text responses of
-///   1 KiB or more when the client accepts it; never for event streams. Off with `compress: false` or
-///   `$DOPE_COMPRESS=off` (e.g. behind a proxy that compresses), and always
-///   off under `dope dev` and `dope export`.
-/// - `GET /_dope/health` answers 200 `ok`, or 503 while shutting down.
-///
-/// Panics when no port is given or the server can't start.
+// Serve `app` until SIGINT or SIGTERM, then shut down gracefully.
+//
+// - Address: `$PORT` when set (`dope dev`, `export` and most hosts set it),
+//   otherwise `port`; `$HOST`, otherwise `host`, otherwise `0.0.0.0`, so
+//   the app is reachable inside containers.
+// - Shutdown: stops accepting, ends live streams (clients reconnect), and
+//   lets in-flight requests finish for up to `shutdown_timeout_ms` (10s),
+//   then returns. Past the deadline remaining connections are closed and
+//   the process exits 1. A second signal stops at once.
+// - Logging: one line per request on stderr; see `Log`. To log your own
+//   way, pass `log: Log::off` and call `app.on_complete` before `listen`.
+// - Compression: Dram's `app.compress()`, gzip for text responses of
+//   1 KiB or more when the client accepts it; never for event streams. Off with `compress: false` or
+//   `$DOPE_COMPRESS=off` (e.g. behind a proxy that compresses), and always
+//   off under `dope dev` and `dope export`.
+// - `GET /_dope/health` answers 200 `ok`, or 503 while shutting down.
+//
+// Panics when no port is given or the server can't start.
 fn listen(
   app: &mut dram::App,
   port: Int?,
@@ -72,7 +73,7 @@ fn listen(
       false => response.text(200, "ok"),
     }
   })
-  if compress.or(true) and os::Getenv("DOPE_COMPRESS") != "off" and not tooling {
+  if compress.or(true) and os::Getenv("DOPE_COMPRESS") != "off" and (not tooling) {
     app.compress()
   }
   match format {
@@ -133,13 +134,17 @@ fn listen(
 private fn listen_port(port: Int?) Int {
   let env = os::Getenv("PORT")
   match env == "" {
-    true => match port {
-      fallback => fallback,
-      _ => panic("dope::listen: no port; pass one or set $PORT"),
+    true => {
+      match port {
+        fallback => fallback,
+        _ => panic("dope::listen: no port; pass one or set $PORT"),
+      }
     },
-    false => match strconv::Atoi(env) {
-      ok(value) => value,
-      err => panic("dope::listen: $PORT is not a number: {env}"),
+    false => {
+      match strconv::Atoi(env) {
+        ok(value) => value,
+        err => panic("dope::listen: $PORT is not a number: {env}"),
+      }
     },
   }
 }
@@ -149,9 +154,11 @@ private fn log_format(log: Log?) Log {
     "text" => Log::text,
     "json" => Log::json,
     "off" => Log::off,
-    _ => match exporting() {
-      true => Log::off,
-      false => log.or(Log::text),
+    _ => {
+      match exporting() {
+        true => Log::off,
+        false => log.or(Log::text),
+      }
     },
   }
 }
@@ -200,53 +207,77 @@ private fn write_json_log(entry: Any) {
 
 private fn log_line(format: Log, level: Str, message: Str) {
   match format {
-    Log::json => write_json_log(LogEntry{time: now_stamp(), level: level, msg: message}),
+    Log::json => {
+      write_json_log(
+        LogEntry{
+          time: now_stamp(),
+          level: level,
+          msg: message,
+        },
+      )
+    },
     _ => write_log(message),
   }
 }
 
 private fn log_request(format: Log, done: dram::Completion) {
   match format {
-    Log::json => write_json_log(RequestLogEntry{
-      time: now_stamp(),
-      level: "INFO",
-      msg: "request",
-      method: done.method,
-      path: done.path,
-      status: done.status,
-      bytes: done.bytes,
-      duration_ms: done.duration.Seconds() * 1000.0,
-    }),
-    _ => write_log("{now_stamp()} {loggable(done.method)} {loggable(done.path)} {done.status} {short_duration(done.duration)} {done.bytes}B"),
+    Log::json => {
+      write_json_log(
+        RequestLogEntry{
+          time: now_stamp(),
+          level: "INFO",
+          msg: "request",
+          method: done.method,
+          path: done.path,
+          status: done.status,
+          bytes: done.bytes,
+          duration_ms: done.duration.Seconds() * 1000.0,
+        },
+      )
+    },
+    _ => {
+      write_log(
+        "{now_stamp()} {loggable(done.method)} {loggable(done.path)} {done.status} {short_duration(done.duration)} {done.bytes}B",
+      )
+    },
   }
 }
 
 private fn log_panic(format: Log, report: dram::Panic) {
   match format {
-    Log::json => write_json_log(PanicLogEntry{
-      time: now_stamp(),
-      level: "ERROR",
-      msg: "panic",
-      method: report.method,
-      path: report.path,
-      error: report.message,
-      stack: report.stack,
-    }),
-    _ => write_log("{now_stamp()} PANIC {loggable(report.method)} {loggable(report.path)}: {report.message}\n{report.stack}"),
+    Log::json => {
+      write_json_log(
+        PanicLogEntry{
+          time: now_stamp(),
+          level: "ERROR",
+          msg: "panic",
+          method: report.method,
+          path: report.path,
+          error: report.message,
+          stack: report.stack,
+        },
+      )
+    },
+    _ => {
+      write_log(
+        "{now_stamp()} PANIC {loggable(report.method)} {loggable(report.path)}: {report.message}\n{report.stack}",
+      )
+    },
   }
 }
 
-/// `value`, or Go-quoted when it holds control characters, quotes or
-/// spaces, so a request path can't forge log lines.
+// `value`, or Go-quoted when it holds control characters, quotes or
+// spaces, so a request path can't forge log lines.
 private fn loggable(value: Str) Str {
   let quoted = strconv::Quote(value)
-  match quoted == "\"{value}\"" and (not strings::Contains(value, " ")) {
+  match quoted == "\"{value}\"" and not strings::Contains(value, " ") {
     true => value,
     false => quoted,
   }
 }
 
-/// `1.3ms`, `420µs`, `2.31s`: three significant figures at most.
+// `1.3ms`, `420µs`, `2.31s`: three significant figures at most.
 private fn short_duration(duration: time::Duration) Str {
   if duration < time::Millisecond {
     duration.Round(time::Microsecond).String()
@@ -257,7 +288,7 @@ private fn short_duration(duration: time::Duration) Str {
   }
 }
 
-/// A file served with a content-hash ETag.
+// A file served with a content-hash ETag.
 struct Asset {
   body: [Byte],
   content_type: Str,
@@ -271,49 +302,64 @@ fn Asset::new(body: [Byte], content_type: Str) Asset {
   mut sum = digest.Sum([])
   // 80 bits of SHA-256: plenty to tell versions of one file apart.
   let hash = hex::EncodeToString(&mut sum).slice(0, 20).expect("a SHA-256 digest has 64 hex digits")
-  Asset{body: body, content_type: content_type, etag: "\"{hash}\""}
+  Asset{
+    body: body,
+    content_type: content_type,
+    etag: "\"{hash}\"",
+  }
 }
 
 impl Asset {
-  /// The content hash, for cache-busting URLs like `/app.js?v={version}`.
+  // The content hash, for cache-busting URLs like `/app.js?v={version}`.
   fn version() Str {
     strings::Trim(self.etag, "\"")
   }
 }
 
-/// Reply with `asset` and its ETag. Dram answers a matching
-/// `If-None-Match` with 304 Not Modified and, when `listen` enables
-/// compression, picks the gzip representation. `cache_control` defaults to
-/// `no-cache`: browsers keep the file but revalidate it on every use (a
-/// cheap 304), so a deploy is seen at once.
-fn send_asset(request: dram::Request, response: &mut dram::Response, asset: Asset, cache_control: Str?) {
+// Reply with `asset` and its ETag. Dram answers a matching
+// `If-None-Match` with 304 Not Modified and, when `listen` enables
+// compression, picks the gzip representation. `cache_control` defaults to
+// `no-cache`: browsers keep the file but revalidate it on every use (a
+// cheap 304), so a deploy is seen at once.
+fn send_asset(
+  request: dram::Request,
+  response: &mut dram::Response,
+  asset: Asset,
+  cache_control: Str?,
+) {
   response.headers.set("Cache-Control", cache_control.or("no-cache"))
   response.headers.set("ETag", asset.etag)
   response.data(200, asset.content_type, asset.body)
 }
 
-/// The app's source directory when running under `dope dev`.
+// The app's source directory when running under `dope dev`.
 fn dev_root() Str? {
   let root = os::Getenv("DOPE_DEV_ROOT")
-  if root == "" { Maybe::new() } else { Maybe::new(root) }
+  if root == "" {
+    Maybe::new()
+  } else {
+    Maybe::new(root)
+  }
 }
 
-/// Serve embedded files for every request that no route matched. `/` and
-/// directory paths resolve to their `index.html`.
-///
-/// Pass the embed directly: `dope::mount_static(app, embed::fs(["public"]))`.
-/// When the embed holds a single top-level directory, its contents are served
-/// at `/`. Under `dope dev` they are read from disk instead, so edits show
-/// up without a rebuild.
-///
-/// `not_found` renders responses for paths that are neither routes nor files.
+// Serve embedded files for every request that no route matched. `/` and
+// directory paths resolve to their `index.html`.
+//
+// Pass the embed directly: `dope::mount_static(app, embed::fs(["public"]))`.
+// When the embed holds a single top-level directory, its contents are served
+// at `/`. Under `dope dev` they are read from disk instead, so edits show
+// up without a rebuild.
+//
+// `not_found` renders responses for paths that are neither routes nor files.
 fn mount_static(app: &mut dram::App, files: embed::FS, not_found: dram::Handler?) {
   let dir = single_dir(files)
   let served = match dir == "" {
     true => files,
     false => files.sub(dir).expect("embedded directory"),
   }
-  let disk_dir = dev_root().map(fn(root) { path::Join(root, dir) })
+  let disk_dir = dev_root().map(fn(root) {
+    path::Join(root, dir)
+  })
   let cache = &mut AssetCache{lock: sync::Mutex{}, assets: [:]}
   app.not_found(fn(request: dram::Request, response: &mut dram::Response) {
     if request.method == "GET" or request.method == "HEAD" {
@@ -331,8 +377,8 @@ fn mount_static(app: &mut dram::App, files: embed::FS, not_found: dram::Handler?
   })
 }
 
-/// The name of the embed's only top-level entry when it is a directory,
-/// otherwise "".
+// The name of the embed's only top-level entry when it is a directory,
+// otherwise "".
 private fn single_dir(files: embed::FS) Str {
   let entries = files.read_dir(".").or([])
   match entries.size() == 1 {
@@ -357,7 +403,7 @@ private fn missing(request: dram::Request, response: &mut dram::Response, handle
   }
 }
 
-/// Whether the app is running under `dope export`.
+// Whether the app is running under `dope export`.
 fn exporting() Bool {
   os::Getenv("DOPE_EXPORT") != ""
 }
@@ -374,10 +420,14 @@ private fn resolve_disk(root: Str, request_path: Str) Asset!Str {
 
 private fn content_type_for(name: Str) Str {
   let found = mime::TypeByExtension(path::Ext(name))
-  if found == "" { "application/octet-stream" } else { found }
+  if found == "" {
+    "application/octet-stream"
+  } else {
+    found
+  }
 }
 
-/// Embedded assets by request path, hashed once.
+// Embedded assets by request path, hashed once.
 private struct AssetCache {
   lock: sync::Mutex,
   assets: [Str: Asset],
@@ -413,7 +463,7 @@ private fn resolve_static(files: embed::FS, request_path: Str) Asset!Str {
   Result::ok(Asset::new(body, content_type_for(name)))
 }
 
-/// Serve one embedded file at a fixed path, with an ETag and `no-cache`.
+// Serve one embedded file at a fixed path, with an ETag and `no-cache`.
 fn serve_file(app: &mut dram::App, route: Str, files: embed::FS, name: Str, content_type: Str) {
   let asset: Asset? = match files.read_file(name) {
     ok(body) => Maybe::new(Asset::new(body, content_type)),
@@ -427,10 +477,10 @@ fn serve_file(app: &mut dram::App, route: Str, files: embed::FS, name: Str, cont
   })
 }
 
-/// Why an RPC call's arguments were rejected. `message` names the
-/// offending value and what was expected, e.g.
-/// `todo.priority: expected Priority (0, 1 or 2), got 7`; `path` locates the
-/// value (`todo.priority`) and is none when the body as a whole is wrong.
+// Why an RPC call's arguments were rejected. `message` names the
+// offending value and what was expected, e.g.
+// `todo.priority: expected Priority (0, 1 or 2), got 7`; `path` locates the
+// value (`todo.priority`) and is none when the body as a whole is wrong.
 struct BadInput {
   #json(name: "error")
   message: Str,
@@ -438,13 +488,13 @@ struct BadInput {
   path: Str?,
 }
 
-/// Whether an RPC call is JSON: one `Content-Type: application/json`, in any
-/// case and with any parameters (`; charset=utf-8`). Otherwise reply 415
-/// with `{"error": message}` and return false. This is the CSRF guard for
-/// POST procedures: a cross-site `<form>` can only send form-encoded or
-/// `text/plain` bodies, and a cross-origin `fetch` with a JSON content type
-/// needs a CORS preflight, which dope doesn't grant (an app that enables
-/// CORS must only allow origins it trusts).
+// Whether an RPC call is JSON: one `Content-Type: application/json`, in any
+// case and with any parameters (`; charset=utf-8`). Otherwise reply 415
+// with `{"error": message}` and return false. This is the CSRF guard for
+// POST procedures: a cross-site `<form>` can only send form-encoded or
+// `text/plain` bodies, and a cross-origin `fetch` with a JSON content type
+// needs a CORS preflight, which dope doesn't grant (an app that enables
+// CORS must only allow origins it trusts).
 fn require_json(request: dram::Request, response: &mut dram::Response) Bool {
   match rpcargs::IsJSON(request.headers.values("Content-Type")) {
     true => true,
@@ -455,19 +505,19 @@ fn require_json(request: dram::Request, response: &mut dram::Response) Bool {
   }
 }
 
-/// Decode an RPC request body into `target`, the procedure's generated
-/// argument struct. The body is first checked against the procedure's
-/// parameters in `schema` (generated by `dope gen`): missing or null
-/// required values, wrong types, and enum values out of range are rejected.
-/// Unknown arguments and fields are dropped, so APIs can change gradually.
-/// An empty body means no arguments.
+// Decode an RPC request body into `target`, the procedure's generated
+// argument struct. The body is first checked against the procedure's
+// parameters in `schema` (generated by `dope gen`): missing or null
+// required values, wrong types, and enum values out of range are rejected.
+// Unknown arguments and fields are dropped, so APIs can change gradually.
+// An empty body means no arguments.
 fn decode_args(request: dram::Request, schema: Str, procedure: Str, target: Any) Void!BadInput {
   decode_checked(request.body, schema, procedure, target)
 }
 
-/// `decode_args` for arguments sent as JSON in the `args` query parameter,
-/// as subscriptions (event streams) do. A missing parameter means no
-/// arguments.
+// `decode_args` for arguments sent as JSON in the `args` query parameter,
+// as subscriptions (event streams) do. A missing parameter means no
+// arguments.
 fn decode_query_args(request: dram::Request, schema: Str, procedure: Str, target: Any) Void!BadInput {
   decode_checked(request.query("args").or("").bytes(), schema, procedure, target)
 }
@@ -481,35 +531,37 @@ private fn decode_checked(body: [Byte], schema: Str, procedure: Str, target: Any
         panic(error.error())
       }
       let path = rpcargs::Path(error)
-      Result::err(BadInput{
-        message: error.error(),
-        path: match path == "" {
-          true => Maybe::new(),
-          false => Maybe::new(path),
+      Result::err(
+        BadInput{
+          message: error.error(),
+          path: match path == "" {
+            true => Maybe::new(),
+            false => Maybe::new(path),
+          },
         },
-      })
+      )
     },
   }
 }
 
-/// Reject a malformed RPC call. Clients surface this as a thrown error, not
-/// as a typed `err` value.
+// Reject a malformed RPC call. Clients surface this as a thrown error, not
+// as a typed `err` value.
 fn bad_request(response: &mut dram::Response, message: Str) {
   response.json(400, ["error": message])
 }
 
-/// Reject RPC arguments: 400 with `{"error": message, "path": path}`. The
-/// generated client throws an `RpcError` carrying both.
+// Reject RPC arguments: 400 with `{"error": message, "path": path}`. The
+// generated client throws an `RpcError` carrying both.
 fn reply_bad_input(response: &mut dram::Response, problem: BadInput) {
   response.json(400, problem)
 }
 
-/// Reply to a procedure that produced no value.
+// Reply to a procedure that produced no value.
 fn reply_void(response: &mut dram::Response) {
   response.json(200, ["ok": Maybe::new<Int>()])
 }
 
-/// Reply with a full HTML page.
+// Reply with a full HTML page.
 fn page(response: &mut dram::Response, document: html::Html) {
   response.data(200, "text/html; charset=utf-8", document.value.bytes())
 }

@@ -1,4 +1,5 @@
 use ard/embed
+
 use dope/markdown
 use go:strings
 
@@ -14,24 +15,28 @@ struct Post {
   body: Str,
 }
 
-/// Every post, newest first.
+// Every post, newest first.
 fn posts() [Post] {
   let found = &mut List::new<Post>()
   for entry in posts_dir.read_dir("posts").expect("embedded posts") {
     if not entry.is_dir and strings::HasSuffix(entry.name, ".md") {
       let doc = markdown::parse(posts_dir.read_text("posts/{entry.name}").expect("embedded post"))
       let slug = strings::TrimSuffix(entry.name, ".md")
-      found.push(Post{
-        slug: slug,
-        title: doc.get("title", slug),
-        date: doc.get("date", ""),
-        summary: doc.get("summary", ""),
-        tags: split_tags(doc.get("tags", "")),
-        body: doc.body,
-      })
+      found.push(
+        Post{
+          slug: slug,
+          title: doc.get("title", slug),
+          date: doc.get("date", ""),
+          summary: doc.get("summary", ""),
+          tags: split_tags(doc.get("tags", "")),
+          body: doc.body,
+        },
+      )
     }
   }
-  found.sort(fn(a: Post, b: Post) Bool { strings::Compare(a.date, b.date) > 0 })
+  found.sort(fn(a: Post, b: Post) Bool {
+    strings::Compare(a.date, b.date) > 0
+  })
   found.*
 }
 

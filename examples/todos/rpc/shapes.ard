@@ -3,18 +3,21 @@
 use geometry
 use geometry/units
 
-enum Kind { circle, square }
+enum Kind {
+  circle,
+  square,
+}
 
-/// Rather than a union of Circle | Square, one struct with a kind: plainer
-/// on the wire and in TypeScript.
+// Rather than a union of Circle | Square, one struct with a kind: plainer
+// on the wire and in TypeScript.
 struct Shape {
   kind: Kind,
   at: geometry::Point,
-  /// The radius of a circle, the side of a square.
+  // The radius of a circle, the side of a square.
   size: Float64,
 }
 
-/// One page of a longer list; `next` is where the following page starts.
+// One page of a longer list; `next` is where the following page starts.
 struct Page {
   items: [$T],
   next: Int?,
@@ -22,13 +25,25 @@ struct Page {
 
 private fn drawing() [Shape] {
   [
-    Shape{kind: Kind::circle, at: geometry::Point{x: 0.0, y: 0.0}, size: 1.0},
-    Shape{kind: Kind::square, at: geometry::Point{x: 2.0, y: 2.0}, size: 3.0},
-    Shape{kind: Kind::circle, at: geometry::Point{x: 5.0, y: 1.0}, size: 0.5},
+    Shape{
+      kind: Kind::circle,
+      at: geometry::Point{x: 0.0, y: 0.0},
+      size: 1.0,
+    },
+    Shape{
+      kind: Kind::square,
+      at: geometry::Point{x: 2.0, y: 2.0},
+      size: 3.0,
+    },
+    Shape{
+      kind: Kind::circle,
+      at: geometry::Point{x: 5.0, y: 1.0},
+      size: 0.5,
+    },
   ]
 }
 
-/// The drawing, `limit` shapes at a time from index `after` (default 0).
+// The drawing, `limit` shapes at a time from index `after` (default 0).
 fn page(after: Int?, limit: Int) Page<Shape> {
   let all = drawing()
   let start = after.or(0)
@@ -47,16 +62,22 @@ fn page(after: Int?, limit: Int) Page<Shape> {
   }
 }
 
-/// Every shape on a page, scaled by `factor`.
+// Every shape on a page, scaled by `factor`.
 fn scale(shapes: Page<Shape>, factor: Float64) Page<Shape> {
   let scaled = &mut List::new<Shape>()
   for shape in shapes.items {
-    scaled.push(Shape{kind: shape.kind, at: shape.at, size: shape.size * factor})
+    scaled.push(
+      Shape{
+        kind: shape.kind,
+        at: shape.at,
+        size: shape.size * factor,
+      },
+    )
   }
   Page{items: scaled.*, next: shapes.next}
 }
 
-/// How far `point` is from the origin along both axes, in `unit`s.
+// How far `point` is from the origin along both axes, in `unit`s.
 fn offset(point: geometry::Point, unit: units::Unit) Float64 {
   let scale = match unit {
     units::Unit::px => 1.0,

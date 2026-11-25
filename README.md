@@ -414,7 +414,7 @@ struct User {
   name: Str,
 }
 
-/// Server-side sessions, token -> user. Copies share one store.
+// Server-side sessions, token -> user. Copies share one store.
 struct Sessions {
   state: &mut SessionState,
 }
@@ -446,7 +446,7 @@ private struct UserKey {
   marker: Int,
 }
 
-/// The signed-in user, for handlers and RPC procedures.
+// The signed-in user, for handlers and RPC procedures.
 fn current_user(request: dram::Request) User? {
   match context::value(request.context, UserKey{marker: 0}) {
     boxed => unsafe::cast<User>(boxed),
@@ -454,8 +454,8 @@ fn current_user(request: dram::Request) User? {
   }
 }
 
-/// Global middleware: resolve the cookie; without a user, protected pages
-/// redirect to /login and RPC calls and streams get 401.
+// Global middleware: resolve the cookie; without a user, protected pages
+// redirect to /login and RPC calls and streams get 401.
 fn middleware(sessions: Sessions) dram::Middleware {
   fn(request: dram::Request, response: &mut dram::Response, next: dram::Next) {
     match request.cookie("session").and_then(fn(token) { sessions.lookup(token) }) {

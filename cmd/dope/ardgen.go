@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/akonwi/ard/compiler/air"
+	"github.com/akonwi/ard/compiler/formatter"
 )
 
 // ardGen writes gen/rpc.ard: argument structs, decoding, dispatch, and
@@ -38,10 +39,10 @@ func generateArd(a *app, m *model) string {
 		body.WriteString("}\n\n")
 	}
 
-	body.WriteString("/// Every procedure's parameters, for dope::decode_args.\n")
+	body.WriteString("// Every procedure's parameters, for dope::decode_args.\n")
 	fmt.Fprintf(&body, "private fn schema() Str {\n  %s\n}\n\n", ardRawString(schemaJSON(m)))
 
-	body.WriteString("/// Register every rpc procedure and the generated client on `app`.\n")
+	body.WriteString("// Register every rpc procedure and the generated client on `app`.\n")
 	body.WriteString("fn register(app: &mut dram::App) {\n")
 	body.WriteString("  dope::serve_file(app, \"/_dope/rpc.js\", client_files, \"gen/client/rpc.js\", \"text/javascript; charset=utf-8\")\n")
 	body.WriteString("  dope::serve_file(app, \"/_dope/rpc.d.ts\", client_files, \"gen/client/rpc.d.ts\", \"text/plain; charset=utf-8\")\n")
@@ -70,7 +71,18 @@ func generateArd(a *app, m *model) string {
 	}
 	out.WriteString("\nlet client_files = embed::fs([\"gen/client\"])\n\n")
 	out.WriteString(body.String())
-	return out.String()
+	return formatArd(out.String(), "gen/rpc.ard")
+}
+
+// formatArd runs Ard's formatter, so generated code reads like code
+// `ard format` would leave alone. Source the formatter can't parse is
+// returned as is: the compiler then reports the problem with a location.
+func formatArd(src, name string) string {
+	formatted, err := formatter.Format([]byte(src), name)
+	if err != nil {
+		return src
+	}
+	return string(formatted)
 }
 
 func argsStruct(p procedure) string {

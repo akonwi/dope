@@ -1,9 +1,13 @@
-use dram
 use dope/live
+use dram
 use go:strings
 use go:sync
 
-enum Priority { low, normal, high }
+enum Priority {
+  low,
+  normal,
+  high,
+}
 
 struct Todo {
   id: Int,
@@ -35,7 +39,7 @@ struct Stats {
   by_priority: [Str: Int],
 }
 
-/// Published after every change, so open pages can update.
+// Published after every change, so open pages can update.
 let changes = live::Hub::new()
 
 let lock = &mut sync::Mutex{}
@@ -49,7 +53,9 @@ fn list() [Todo] {
   for id in store.keys() {
     all.push(store.get(id).expect("key from store"))
   }
-  all.sort(fn(a: Todo, b: Todo) Bool { a.id < b.id })
+  all.sort(fn(a: Todo, b: Todo) Bool {
+    a.id < b.id
+  })
   all.*
 }
 
@@ -60,7 +66,13 @@ fn add(todo: NewTodo) Todo!Invalid {
   } else {
     lock.Lock()
     defer lock.Unlock()
-    let created = Todo{id: next_id, title: title, priority: todo.priority, done: false, note: todo.note}
+    let created = Todo{
+      id: next_id,
+      title: title,
+      priority: todo.priority,
+      done: false,
+      note: todo.note,
+    }
     next_id =+ 1
     store.set(created.id, created)
     changes.publish()
@@ -68,7 +80,7 @@ fn add(todo: NewTodo) Todo!Invalid {
   }
 }
 
-/// Add several todos in order, stopping at the first invalid one.
+// Add several todos in order, stopping at the first invalid one.
 fn add_many(todos: [NewTodo]) [Todo]!Invalid {
   let created = &mut List::new<Todo>()
   for todo in todos {
@@ -82,7 +94,13 @@ fn toggle(id: Int) Todo!NotFound {
   defer lock.Unlock()
   match store.get(id) {
     item => {
-      let updated = Todo{id: item.id, title: item.title, priority: item.priority, done: not item.done, note: item.note}
+      let updated = Todo{
+        id: item.id,
+        title: item.title,
+        priority: item.priority,
+        done: not item.done,
+        note: item.note,
+      }
       store.set(id, updated)
       changes.publish()
       Result::ok(updated)
@@ -124,20 +142,28 @@ fn stats() Stats {
       open =+ 1
     }
   }
-  Stats{total: all.size(), open: open, by_priority: by_priority.*}
+  Stats{
+    total: all.size(),
+    open: open,
+    by_priority: by_priority.*,
+  }
 }
 
-/// Live stats: a new value after every change.
+// Live stats: a new value after every change.
 fn watch_stats() live::Watch<Stats> {
-  live::watch(changes, fn() { stats() })
+  live::watch(changes, fn() {
+    stats()
+  })
 }
 
-/// A live search: the matching todos now and after every change.
+// A live search: the matching todos now and after every change.
 fn watch_search(query: Str?) live::Watch<[Todo]> {
-  live::watch(changes, fn() { search(query) })
+  live::watch(changes, fn() {
+    search(query)
+  })
 }
 
-/// How many live streams are open.
+// How many live streams are open.
 fn watchers() Int {
   changes.size()
 }

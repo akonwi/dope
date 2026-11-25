@@ -1,11 +1,11 @@
-use dram
 use dope
 use dope/datastar as ds
 use dope/html as h
 use dope/markdown
-use site/content
+use dram
 use go:encoding/json
 use go:html as gohtml
+use site/content
 use go:strings
 use go:time
 
@@ -35,10 +35,14 @@ fn register(app: &mut dram::App) {
 
   app.get("/tags/:tag", fn(request: dram::Request, response: &mut dram::Response) {
     let tag = request.param("tag").or("")
-    dope::page(response, layout("Tagged “{tag}”", [], [
-      h::h1(text: "Tagged “{tag}”"),
-      post_list(content::tagged(tag), false),
-    ]))
+    dope::page(
+      response,
+      layout(
+        "Tagged “{tag}”",
+        [],
+        [h::h1(text: "Tagged “{tag}”"), post_list(content::tagged(tag), false)],
+      ),
+    )
   })
 
   app.get("/feed.xml", fn(request: dram::Request, response: &mut dram::Response) {
@@ -47,10 +51,17 @@ fn register(app: &mut dram::App) {
 }
 
 fn not_found(request: dram::Request, response: &mut dram::Response) {
-  dope::page(response, layout("Not found", [], [
-    h::h1(text: "Not found"),
-    h::p(text: "Nothing lives at {request.path}. ", children: [h::a(href: "/", text: "Go home")]),
-  ]))
+  dope::page(
+    response,
+    layout(
+      "Not found",
+      [],
+      [
+        h::h1(text: "Not found"),
+        h::p(text: "Nothing lives at {request.path}. ", children: [h::a(href: "/", text: "Go home")]),
+      ],
+    ),
+  )
 }
 
 // Components
@@ -60,73 +71,118 @@ fn layout(title: Str, head: [h::Html], body: [h::Html]) h::Html {
     true => title,
     false => "{title} · {SITE_TITLE}",
   }
-  h::document(full_title, head: [
-    h::stylesheet("/style.css"),
-    h::link(rel: "icon", href: "/favicon.svg"),
-    h::link(rel: "alternate", type_: "application/rss+xml", href: "/feed.xml"),
-    h::fragment(head),
-  ], body: [
-    h::header(children: [
-      h::div(class: "wrap", children: [
-        h::a(class: "brand", href: "/", children: [h::img(src: "/favicon.svg", alt: ""), h::text(SITE_TITLE)]),
-        h::a(href: "/about", text: "About"),
-        h::a(href: "/feed.xml", text: "RSS"),
-      ]),
-    ]),
-    h::main(class: "wrap", children: body),
-    h::footer(children: [h::div(class: "wrap", text: "Built with dope: one Ard binary, or a folder of static files.")]),
-  ])
+  h::document(
+    full_title,
+    head: [
+      h::stylesheet("/style.css"),
+      h::link(rel: "icon", href: "/favicon.svg"),
+      h::link(rel: "alternate", type_: "application/rss+xml", href: "/feed.xml"),
+      h::fragment(head),
+    ],
+    body: [
+      h::header(
+        children: [
+          h::div(
+            class: "wrap",
+            children: [
+              h::a(
+                class: "brand",
+                href: "/",
+                children: [h::img(src: "/favicon.svg", alt: ""), h::text(SITE_TITLE)],
+              ),
+              h::a(href: "/about", text: "About"),
+              h::a(href: "/feed.xml", text: "RSS"),
+            ],
+          ),
+        ],
+      ),
+      h::main(class: "wrap", children: body),
+      h::footer(
+        children: [
+          h::div(class: "wrap", text: "Built with dope: one Ard binary, or a folder of static files."),
+        ],
+      ),
+    ],
+  )
 }
 
 fn home(posts: [content::Post]) h::Html {
   // Datastar is used for client-side filtering only, so the page works on a
   // static host.
-  layout(SITE_TITLE, [ds::client()], [
-    h::div(attrs: [ds::signals(["q": ""])], children: [
-      h::h1(text: "Notes"),
-      h::input(type_: "search", placeholder: "Filter posts", aria_label: "Filter posts", attrs: [ds::bind("q")]),
-      post_list(posts, true),
-    ]),
-  ])
+  layout(
+    SITE_TITLE,
+    [ds::client()],
+    [
+      h::div(
+        attrs: [ds::signals(["q": ""])],
+        children: [
+          h::h1(text: "Notes"),
+          h::input(
+            type_: "search",
+            placeholder: "Filter posts",
+            aria_label: "Filter posts",
+            attrs: [ds::bind("q")],
+          ),
+          post_list(posts, true),
+        ],
+      ),
+    ],
+  )
 }
 
 fn post_list(posts: [content::Post], filterable: Bool) h::Html {
-  h::ul(class: "posts", children: [h::each(posts, fn(post: content::Post) h::Html {
-    let filter = ds::show("$q === '' || {js_string(search_text(post))}.includes($q.toLowerCase())")
-    h::li(attrs: [h::attr_if(filterable, filter)], children: [
-      h::h2(children: [h::a(href: "/posts/{post.slug}", text: post.title)]),
-      h::p(class: "summary", text: post.summary),
-      post_meta(post),
-    ])
-  })])
+  h::ul(
+    class: "posts",
+    children: [
+      h::each(posts, fn(post: content::Post) h::Html {
+        let filter = ds::show("$q === '' || {js_string(search_text(post))}.includes($q.toLowerCase())")
+        h::li(
+          attrs: [h::attr_if(filterable, filter)],
+          children: [
+            h::h2(children: [h::a(href: "/posts/{post.slug}", text: post.title)]),
+            h::p(class: "summary", text: post.summary),
+            post_meta(post),
+          ],
+        )
+      }),
+    ],
+  )
 }
 
 fn post_meta(post: content::Post) h::Html {
-  h::div(class: "meta", children: [
-    h::time(datetime: post.date, text: post.date),
-    h::text(" · "),
-    h::span(class: "tags", children: [h::each(post.tags, fn(tag: Str) h::Html {
-      h::a(href: "/tags/{tag}", text: "#{tag}")
-    })]),
-  ])
+  h::div(
+    class: "meta",
+    children: [
+      h::time(datetime: post.date, text: post.date),
+      h::text(" · "),
+      h::span(
+        class: "tags",
+        children: [
+          h::each(post.tags, fn(tag: Str) h::Html {
+            h::a(href: "/tags/{tag}", text: "#{tag}")
+          }),
+        ],
+      ),
+    ],
+  )
 }
 
 fn post_page(post: content::Post) h::Html {
-  layout(post.title, [h::meta(name: "description", content: post.summary)], [
-    h::article(children: [
-      h::h1(text: post.title),
-      post_meta(post),
-      markdown::render(post.body),
-    ]),
-    h::p(children: [h::a(href: "/", text: "← All notes")]),
-  ])
+  layout(
+    post.title,
+    [h::meta(name: "description", content: post.summary)],
+    [
+      h::article(children: [h::h1(text: post.title), post_meta(post), markdown::render(post.body)]),
+      h::p(children: [h::a(href: "/", text: "← All notes")]),
+    ],
+  )
 }
 
 private fn search_text(post: content::Post) Str {
   strings::ToLower("{post.title} {post.summary} {strings::Join(post.tags, " ")}")
 }
 
-/// A JavaScript string literal for embedding in a Datastar expression.
+// A JavaScript string literal for embedding in a Datastar expression.
 private fn js_string(value: Str) Str {
   Str::from(json::Marshal(value).expect("strings encode"))
 }
@@ -142,7 +198,9 @@ fn feed(posts: [content::Post]) Str {
   let items = &mut List::new<Str>()
   for post in posts {
     let link = "{SITE_URL}/posts/{post.slug}"
-    items.push("<item><title>{gohtml::EscapeString(post.title)}</title><link>{link}</link><guid>{link}</guid><pubDate>{rss_date(post.date)}</pubDate><description>{gohtml::EscapeString(post.summary)}</description></item>")
+    items.push(
+      "<item><title>{gohtml::EscapeString(post.title)}</title><link>{link}</link><guid>{link}</guid><pubDate>{rss_date(post.date)}</pubDate><description>{gohtml::EscapeString(post.summary)}</description></item>",
+    )
   }
   "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\"><channel><title>{SITE_TITLE}</title><link>{SITE_URL}</link><description>Notes built with dope</description>{strings::Join(items.*, "")}</channel></rss>"
 }

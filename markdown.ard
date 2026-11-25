@@ -1,28 +1,28 @@
-use dope/html
 use go:bytes
+use dope/html
 use go:github.com/yuin/goldmark
 use go:strings
 
-/// A Markdown document with optional frontmatter:
-///
-///     ---
-///     title: Hello
-///     date: 2026-11-01
-///     ---
-///     # Body
+// A Markdown document with optional frontmatter:
+//
+//     ---
+//     title: Hello
+//     date: 2026-11-01
+//     ---
+//     # Body
 struct Document {
   meta: [Str: Str],
   body: Str,
 }
 
 impl Document {
-  /// A frontmatter value, or `fallback` when absent.
+  // A frontmatter value, or `fallback` when absent.
   fn get(key: Str, fallback: Str) Str {
     self.meta.get(key).or(fallback)
   }
 }
 
-/// Split frontmatter (`key: value` lines between `---` fences) from the body.
+// Split frontmatter (`key: value` lines between `---` fences) from the body.
 fn parse(source: Str) Document {
   let text = strings::ReplaceAll(source, "\r\n", "\n")
   let meta = &mut Map::new<Str>()
@@ -48,8 +48,8 @@ fn parse(source: Str) Document {
   }
 }
 
-/// Render CommonMark to HTML. Raw HTML in the source is omitted, so
-/// untrusted Markdown cannot inject markup.
+// Render CommonMark to HTML. Raw HTML in the source is omitted, so
+// untrusted Markdown cannot inject markup.
 fn to_html(markdown: Str) Str!Str {
   let out = &mut bytes::Buffer{}
   match goldmark::Convert(markdown.bytes(), out) {
@@ -58,7 +58,7 @@ fn to_html(markdown: Str) Str!Str {
   }
 }
 
-/// Render Markdown as an `html::Html` node.
+// Render Markdown as an `html::Html` node.
 fn render(markdown: Str) html::Html {
   match to_html(markdown) {
     ok(markup) => html::raw(markup),

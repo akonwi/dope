@@ -1,11 +1,11 @@
 // Server-rendered pages: HTML from dope/html, made interactive with Datastar
 // (dope/datastar), which patches the page with HTML the server sends back.
+use __APP__/rpc/counter
 use dope
 use dope/datastar as ds
 use dope/html as h
 use dope/live
 use dram
-use __APP__/rpc/counter
 
 fn register(app: &mut dram::App) {
   // Serves the Datastar client at /_dope/datastar.js.

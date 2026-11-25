@@ -1,14 +1,14 @@
-use dram
-use go:strconv
 use dope
 use dope/datastar as ds
 use dope/html as h
 use dope/live
+use dram
+use go:strconv
 use todos/rpc/todos
 
-/// The signals the page declares; Datastar sends them with every action.
-/// `_rev` is bumped by the live stream; the page re-fetches its list when it
-/// changes.
+// The signals the page declares; Datastar sends them with every action.
+// `_rev` is bumped by the live stream; the page re-fetches its list when it
+// changes.
 private struct Signals {
   title: Str,
   priority: Str,
@@ -18,10 +18,15 @@ private struct Signals {
 }
 
 private fn initial_signals() Signals {
-  Signals{title: "", priority: "normal", query: "", rev: 0}
+  Signals{
+    title: "",
+    priority: "normal",
+    query: "",
+    rev: 0,
+  }
 }
 
-/// The request's signals, over the initial values.
+// The request's signals, over the initial values.
 private fn read(request: dram::Request) Signals {
   mut signals = initial_signals()
   // Malformed signals behave like an empty form.
@@ -43,19 +48,19 @@ fn register(app: &mut dram::App) {
   app.post("/todos", fn(request: dram::Request, response: &mut dram::Response) {
     if ds::require_datastar(request, response) {
       let signals = read(request)
-      let draft = todos::NewTodo{
-        title: signals.title,
-        priority: parse_priority(signals.priority),
-      }
+      let draft = todos::NewTodo{title: signals.title, priority: parse_priority(signals.priority)}
       match todos::add(draft) {
-        ok => response.sse(fn(stream) {
-          ds::patch_elements(stream, h::fragment([
-            todo_list(todos::search(signals.query)),
-            stats(todos::stats()),
-            error_box(""),
-          ]))
-          ds::patch_signals(stream, ["title": ""])
-        }),
+        ok => {
+          response.sse(fn(stream) {
+            ds::patch_elements(
+              stream,
+              h::fragment(
+                [todo_list(todos::search(signals.query)), stats(todos::stats()), error_box("")],
+              ),
+            )
+            ds::patch_signals(stream, ["title": ""])
+          })
+        },
         err(invalid) => ds::respond(response, error_box("{invalid.field}: {invalid.message}")),
       }
     }
@@ -120,39 +125,59 @@ private fn priority_name(priority: todos::Priority) Str {
 // Components. The page and every patch render through the same functions.
 
 fn page() h::Html {
-  h::document("dope · todos", head: [h::stylesheet("/style.css"), ds::client()], body: [
-    h::main(attrs: [
-      ds::signals(initial_signals()),
-      ds::init(ds::get("/todos/live")),
-      ds::effect("$_rev && {ds::get("/search")}"),
-    ], children: [
-      h::h1(text: "todos"),
-      h::p(class: "sub", children: [
-        h::text("Ard-rendered HTML · Datastar patches · "),
-        h::a(href: "/spa/", text: "typed RPC version"),
-      ]),
-      add_form(),
-      error_box(""),
-      h::input(id: "search", type_: "search", placeholder: "Search", aria_label: "Search", attrs: [
-        ds::bind("query"),
-        ds::on("input__debounce.200ms", ds::get("/search")),
-      ]),
-      todo_list(todos::list()),
-      stats(todos::stats()),
-    ]),
-  ])
+  h::document(
+    "dope · todos",
+    head: [h::stylesheet("/style.css"), ds::client()],
+    body: [
+      h::main(
+        attrs: [
+          ds::signals(initial_signals()),
+          ds::init(ds::get("/todos/live")),
+          ds::effect("$_rev && {ds::get("/search")}"),
+        ],
+        children: [
+          h::h1(text: "todos"),
+          h::p(
+            class: "sub",
+            children: [
+              h::text("Ard-rendered HTML · Datastar patches · "),
+              h::a(href: "/spa/", text: "typed RPC version"),
+            ],
+          ),
+          add_form(),
+          error_box(""),
+          h::input(
+            id: "search",
+            type_: "search",
+            placeholder: "Search",
+            aria_label: "Search",
+            attrs: [ds::bind("query"), ds::on("input__debounce.200ms", ds::get("/search"))],
+          ),
+          todo_list(todos::list()),
+          stats(todos::stats()),
+        ],
+      ),
+    ],
+  )
 }
 
 fn add_form() h::Html {
-  h::form(id: "add", attrs: [ds::on("submit", ds::post("/todos"))], children: [
-    h::input(placeholder: "What needs doing?", autocomplete: "off", attrs: [ds::bind("title")]),
-    h::select_(attrs: [ds::bind("priority")], children: [
-      h::option(value: "low", text: "low"),
-      h::option(value: "normal", text: "normal"),
-      h::option(value: "high", text: "high"),
-    ]),
-    h::button(text: "Add"),
-  ])
+  h::form(
+    id: "add",
+    attrs: [ds::on("submit", ds::post("/todos"))],
+    children: [
+      h::input(placeholder: "What needs doing?", autocomplete: "off", attrs: [ds::bind("title")]),
+      h::select_(
+        attrs: [ds::bind("priority")],
+        children: [
+          h::option(value: "low", text: "low"),
+          h::option(value: "normal", text: "normal"),
+          h::option(value: "high", text: "high"),
+        ],
+      ),
+      h::button(text: "Add"),
+    ],
+  )
 }
 
 fn error_box(message: Str) h::Html {
@@ -165,17 +190,29 @@ fn todo_list(items: [todos::Todo]) h::Html {
 
 fn todo_item(todo: todos::Todo) h::Html {
   let priority = priority_name(todo.priority)
-  h::li(id: "todo-{todo.id}", class: h::classes([("done", todo.done)]), children: [
-    h::label(children: [
-      h::input(type_: "checkbox", checked: todo.done, attrs: [
-        ds::on("change", ds::post("/todos/{todo.id}/toggle")),
-      ]),
-      h::text(" "),
-      h::span(text: todo.title),
-    ]),
-    h::em(class: "p-{priority}", text: priority),
-    h::button(text: "×", aria_label: "Delete", attrs: [ds::on("click", ds::delete("/todos/{todo.id}"))]),
-  ])
+  h::li(
+    id: "todo-{todo.id}",
+    class: h::classes([("done", todo.done)]),
+    children: [
+      h::label(
+        children: [
+          h::input(
+            type_: "checkbox",
+            checked: todo.done,
+            attrs: [ds::on("change", ds::post("/todos/{todo.id}/toggle"))],
+          ),
+          h::text(" "),
+          h::span(text: todo.title),
+        ],
+      ),
+      h::em(class: "p-{priority}", text: priority),
+      h::button(
+        text: "×",
+        aria_label: "Delete",
+        attrs: [ds::on("click", ds::delete("/todos/{todo.id}"))],
+      ),
+    ],
+  )
 }
 
 fn stats(summary: todos::Stats) h::Html {

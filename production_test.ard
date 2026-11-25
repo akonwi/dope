@@ -1,9 +1,10 @@
 use ard/async
 use ard/embed
 use ard/testing
-use dram
+
 use dope
 use dope/live
+use dram
 use go:io
 use go:net/http
 use go:net/http/httptest
@@ -67,7 +68,10 @@ test fn mount_static_and_serve_file_validate_embedded_files() Void!Str {
 
   let file = serve(app, "GET", "/license.md", "")
   try testing::assert(file.Code == 200 and file.Header().Get("ETag") != "", "serve_file lacks an ETag")
-  try testing::assert(serve(app, "GET", "/license.md", file.Header().Get("ETag")).Code == 304, "serve_file 304")
+  try testing::assert(
+    serve(app, "GET", "/license.md", file.Header().Get("ETag")).Code == 304,
+    "serve_file 304",
+  )
   try testing::assert(serve(app, "GET", "/gone", "").Code == 404, "missing serve_file is not 404")
 
   let script = serve(app, "GET", "/datastar.js", "")
@@ -78,7 +82,10 @@ test fn mount_static_and_serve_file_validate_embedded_files() Void!Str {
   try testing::assert(again.Code == 304, "mount_static 304")
   let head = serve(app, "HEAD", "/datastar.js", "")
   try testing::assert(head.Code == 200 and head.Body.String() == "", "HEAD")
-  try testing::assert(head.Header().Get("Content-Length") == script.Header().Get("Content-Length"), "HEAD length")
+  try testing::assert(
+    head.Header().Get("Content-Length") == script.Header().Get("Content-Length"),
+    "HEAD length",
+  )
   try testing::assert(serve(app, "GET", "/missing.js", "*").Code == 404, "missing file is not 404")
   testing::pass()
 }

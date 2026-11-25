@@ -169,7 +169,12 @@ func renderTemplate(dir, name string) error {
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(target, []byte(strings.ReplaceAll(string(src), appToken, name)), 0o644)
+		content := strings.ReplaceAll(string(src), appToken, name)
+		if path.Ext(rel) == ".ard" {
+			// Imports sort by name, so where the app's own land depends on it.
+			content = formatArd(content, rel)
+		}
+		return os.WriteFile(target, []byte(content), 0o644)
 	})
 }
 
