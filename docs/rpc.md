@@ -1,0 +1,336 @@
+# RPC
+
+Every public top-level function in `rpc/<module>.ard` is a procedure that
+browser code can call through a generated, typed client. Pages call the
+same functions directly, as ordinary Ard functions.
+
+- [Procedures](#procedures)
+- [Calling from the browser](#calling-from-the-browser)
+- [Calling from Ard](#calling-from-ard)
+- [Injected parameters](#injected-parameters)
+- [Types on the wire](#types-on-the-wire)
+- [Results and errors](#results-and-errors)
+- [Generics and dependency types](#generics-and-dependency-types)
+- [Unions](#unions)
+- [Bad input](#bad-input)
+- [Content type](#content-type)
+- [TypeScript](#typescript)
+- [Ard notes](#ard-notes)
+
+## Procedures
+
+```ard
+// rpc/notes.ard
+use go:sync
+
+enum Priority {
+  low,
+  normal,
+  high,
+}
+
+struct Note {
+  id: Int,
+  title: Str,
+  priority: Priority,
+}
+
+struct NewNote {
+  title: Str,
+  priority: Priority,
+}
+
+struct Invalid {
+  field: Str,
+  message: Str,
+}
+
+let lock = &mut sync::Mutex{}
+let store: &mut [Int: Note] = &mut [:]
+mut next_id = 1
+
+// POST /_rpc/notes.add
+fn add(note: NewNote) Note!Invalid {
+  if note.title == "" {
+    Result::err(Invalid{field: "title", message: "title is required"})
+  } else {
+    lock.Lock()
+    defer lock.Unlock()
+    let created = Note{id: next_id, title: note.title, priority: note.priority}
+    next_id =+ 1
+    store.set(created.id, created)
+    Result::ok(created)
+  }
+}
+
+// POST /_rpc/notes.count
+fn count() Int {
+  lock.Lock()
+  defer lock.Unlock()
+  store.size()
+}
+
+// Not a procedure: private.
+private fn find(id: Int) Note? {
+  store.get(id)
+}
+```
+
+- The route is `POST /_rpc/<module>.<function>`, where `<module>` is the
+  file's name. Files ending in `_test.ard` are skipped.
+- Private functions, methods, tests, and `main` are not procedures. Keep
+  helpers `private` or in another module: every public function in `rpc/` can
+  be called over HTTP.
+- Module-level state is shared by every request, which run concurrently.
+  Guard it, as above with a `sync::Mutex`.
+- A function returning `live::Watch<T>` is a subscription instead; see
+  [live updates](live.md#typed-subscriptions).
+
+`dope gen` writes the generated code into `gen/`. `dope dev`, `dope build`
+and `dope export` run it for you. `main.ard` registers the procedures and the
+client with the generated `rpc::register(app)`:
+
+```text
+gen/rpc.ard           argument structs, an argument schema, and register(app)
+gen/client/rpc.js     the browser client, served at /_dope/rpc.js
+gen/client/rpc.d.ts   its TypeScript types, served at /_dope/rpc.d.ts
+```
+
+A signature that can't cross the wire fails generation with a message that
+names the procedure and parameter, for example
+`myapp/rpc/shapes::area: parameter shape: union Shape cannot cross the wire; use a struct with a kind field (an enum) instead`.
+
+## Calling from the browser
+
+The client is a plain ES module with one namespace per rpc module. No build
+step is needed:
+
+```js
+import { notes, Priority, RpcError } from "/_dope/rpc.js";
+
+const result = await notes.add({ note: { title: "Milk", priority: Priority.normal } });
+if (result.err !== undefined) {
+  showError(result.err.field, result.err.message);
+} else {
+  render(result.ok);
+}
+
+const total = await notes.count();
+```
+
+- Arguments are one object, keyed by parameter name. Procedures without
+  parameters take none.
+- Each call takes optional `{ signal, headers }` as a second argument: an
+  `AbortSignal` to cancel it, and extra request headers.
+- `configure({ baseUrl, fetch })` changes where procedures are served
+  (default `/_rpc`) or the `fetch` used, for tests or another origin.
+- A call throws `RpcError` when it fails outside the procedure's own result:
+  rejected arguments (400), a wrong content type (415), a server error (500),
+  or a network failure (`status` 0). `error.status` is the HTTP status and
+  `error.path`, for 400s, locates the bad argument.
+
+## Calling from Ard
+
+Procedures are ordinary functions, so a page imports the module and calls
+them with no HTTP involved:
+
+```ard
+use myapp/rpc/notes
+
+fn heading() h::Html {
+  h::h1(text: "{notes::count()} notes")
+}
+```
+
+## Injected parameters
+
+A parameter typed `dram::Request` or `&mut dram::Response` is passed in by the
+generated handler. The client doesn't send it, and it doesn't appear in the
+TypeScript signature.
+
+```ard
+use dram
+
+fn whoami(request: dram::Request) Str {
+  request.headers.get("User-Agent").or("unknown")
+}
+```
+
+`request` gives a procedure the caller's cookies, headers, and context, for
+example the signed-in user set by middleware (see
+[authentication](security-auth.md#authentication)).
+
+## Types on the wire
+
+| Ard | JSON | TypeScript |
+|---|---|---|
+| `Int`, `Float64` | number | `number` |
+| `Str`, `Bool` | string, boolean | `string`, `boolean` |
+| `[T]` | array | `T[]` |
+| `[Str: V]`, `[Int: V]` | object | `Record<string, V>` |
+| `[Byte]` | base64 string | `string` |
+| `Any` | any JSON value | `unknown` |
+| `T?` | value or `null` | `T \| null` |
+| `#json(omit: none)` field | absent when none | `field?: T` |
+| struct | object, honoring `#json` | `interface` |
+| generic struct `Page<Note>` | object | `interface Page<T>`, used as `Page<Note>` |
+| enum | integer discriminant | `0 \| 1 \| 2`, plus a `const` object of names |
+| union | not supported | |
+
+- **Optional arguments.** A parameter typed `T?` may be left out by the
+  client: `search(query: Str?)` is `search(args: { query?: string | null })`.
+- **Enums** are integers on the wire. The client exports a frozen object
+  per enum, so code reads `Priority.high` rather than `2`. Enum values are
+  positional: reordering or inserting variants changes them.
+- **`#json`** field attributes rename fields (`#json(name: "displayName")`),
+  leave out absent optional fields (`#json(omit: none)`), or skip them
+  (`#json(skip: true)`), and the client's types follow.
+- Map keys must be `Str` or `Int`. Private structs and enums, functions, and
+  other types that can't round-trip through JSON are rejected by `dope gen`.
+
+## Results and errors
+
+| Ard return type | Response body | Client |
+|---|---|---|
+| `T` | `{"ok": value}` | `Promise<T>` |
+| `Void` | `{"ok": null}` | `Promise<void>` |
+| `T!E` | `{"ok": value}` or `{"err": error}` | `Promise<{ ok: T } \| { err: E }>` |
+
+Domain errors are values, returned with status 200: use `T!E` for failures
+the caller should handle, such as validation. TypeScript narrows the result
+with `result.err !== undefined` (or `if (result.err)` when the error type is
+an object). A procedure that panics returns a generic 500, and the
+panic is logged on the server; see [production](production.md#logging).
+
+## Generics and dependency types
+
+Generic structs work with concrete type arguments, as parameters and results.
+The client declares each generic struct once:
+
+```ard
+struct Page {
+  items: [$T],
+  next: Int?,
+}
+
+fn notes_page(after: Int?, limit: Int) Page<Note> { ... }
+```
+
+```ts
+export interface Page<T> { items: T[]; next: number | null; }
+notes_page(args: { after?: number | null; limit: number }, options?: CallOptions): Promise<Page<Note>>;
+```
+
+Types from dependency packages work too. `gen/rpc.ard` imports them by the
+name the app's `ard.toml` gives the package (`use geometry/units`). A type
+from a package the app doesn't depend on directly, reached through a
+dependency, can be returned but not taken as a parameter; add that package to
+`ard.toml` to take it. When a dependency's type has the same name as one of
+the app's, the client prefixes the dependency's with its module path.
+
+## Unions
+
+Unions can't cross the wire, as parameters or results. Ard encodes a union as
+its active member alone, untagged, so a client can't tell the members apart.
+Use a struct with a kind field (an enum) and the fields every kind needs:
+
+```ard
+enum Kind {
+  circle,
+  square,
+}
+
+struct Shape {
+  kind: Kind,
+  // The radius of a circle, the side of a square.
+  size: Float64,
+}
+```
+
+[examples/todos/rpc/shapes.ard](../examples/todos/rpc/shapes.ard) shows this,
+with a generic `Page<T>` and types from a dependency package.
+
+## Bad input
+
+Arguments are checked against the procedure's Ard types before your function
+runs. Anything the Ard value can't faithfully hold is a 400 naming the value
+and what was expected:
+
+```text
+{"id":"x"}                                    id: expected Int, got string
+{"todo":{"title":"a","priority":7}}           todo.priority: expected Priority (0, 1 or 2), got 7
+{"todo":{"title":"a"}}                        todo.priority: missing field
+{"todo":{"title":null,"priority":1}}          todo.title: expected Str, got null
+{"todos":[{…},{"title":"b","priority":"x"}]}  todos[1].priority: expected Priority (0, 1 or 2), got string
+{}                                            missing argument: todo
+{bad                                          malformed JSON: invalid character 'b' …
+```
+
+The body is `{"error": message, "path": "todo.priority"}`, without `path`
+when the body as a whole is wrong. Only the first problem is reported.
+
+- `T?` values may be omitted or `null`. An empty body means no arguments.
+- Duplicate arguments, fields, and map keys are rejected, as are enum
+  values that aren't a variant.
+- Unknown arguments and struct fields are dropped, so a client and server
+  can change an API gradually: a client may send an argument the server
+  doesn't take yet, or any more.
+- Field names are case-sensitive. `"Title"` is an unknown field, not
+  `title`.
+
+## Content type
+
+POST procedures accept only `Content-Type: application/json`, in any case and
+with parameters such as `; charset=utf-8`. Anything else, no content type, or
+more than one, is a 415 with
+`{"error": "RPC calls must have Content-Type: application/json"}` before any
+decoding. The generated client sends it. Other callers, such as curl or
+tests, must too:
+
+```sh
+curl -X POST localhost:3000/_rpc/notes.count -H 'Content-Type: application/json' -d '{}'
+```
+
+This guards procedures against cross-site request forgery; see
+[security](security-auth.md#rpc-procedures).
+
+## TypeScript
+
+The client is JavaScript with types in `gen/client/rpc.d.ts`. Map the URL it's
+served from to the generated file in `tsconfig.json`, and browser code
+(TypeScript, or JavaScript with `// @ts-check`) is checked against your Ard
+types:
+
+```json
+{
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "es2022",
+    "moduleResolution": "bundler",
+    "lib": ["es2022", "dom"],
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "paths": { "/_dope/rpc.js": ["./gen/client/rpc"] }
+  },
+  "include": ["public/**/*.js"]
+}
+```
+
+`dope new` writes this file. Run `tsc -p .` after `dope gen` to check.
+
+## Ard notes
+
+- Nullable parameters are optional named arguments in Ard too: callers can
+  leave out any `T?` argument and pass plain values, which are wrapped.
+- `if` can't initialize a `let` (it works as a function's last expression);
+  use `match` on a `Bool` instead.
+- `Str` has no ordering operators. Sort strings with `strings::Compare` from
+  `go:strings`:
+
+  ```ard
+  notes.sort(fn(a: Note, b: Note) Bool {
+    strings::Compare(a.title, b.title) < 0
+  })
+  ```

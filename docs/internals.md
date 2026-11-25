@@ -1,0 +1,274 @@
+# Internals
+
+Design notes for people working on dope: how the pieces fit, and the
+constraints from Ard and Go that shaped them. The decisions behind them are
+recorded in the [ADRs](#decision-records).
+
+- [Layout](#layout)
+- [Code generation](#code-generation)
+- [Argument checking](#argument-checking)
+- [Wire encoding](#wire-encoding)
+- [Live hubs](#live-hubs)
+- [The dev server](#the-dev-server)
+- [The export crawler](#the-export-crawler)
+- [Versions](#versions)
+- [Go code and dependencies](#go-code-and-dependencies)
+- [Decision records](#decision-records)
+
+## Layout
+
+```text
+dope.ard, html.ard, datastar.ard,      the Ard library: dope, dope/html, dope/datastar,
+live.ard, markdown.ard, version.ard    dope/live, dope/markdown, dope/version
+ffi/rpcargs/                           Go: argument checking, used by dope.ard and the CLI
+assets/datastar.js                     the bundled Datastar client
+version.go                             Go package `dope`: embeds version.ard and ard.toml
+cmd/dope/                              the CLI (its own Go module)
+cmd/dope/templates/app/                the `dope new` template, embedded in the CLI
+examples/                              todos (RPC + Datastar), site (static export), geometry (a dependency)
+```
+
+## Code generation
+
+`dope gen` turns `rpc/*.ard` into `gen/rpc.ard`, `gen/client/rpc.js`, and
+`gen/client/rpc.d.ts`
+([ADR 0003](adrs/0003-define-rpc-procedures-by-convention-and-type-the-client-from-the-compiler.md)).
+
+### Loading
+
+The app's `main.ard` imports `gen/rpc.ard`, so it can't be checked before
+generation has run. The generator instead checks a synthetic entry program,
+`.dope-entry.ard`, that only imports every rpc module (`use myapp/rpc/todos as
+dope_rpc_0`). It is parsed in memory, never written; the name only gives
+diagnostics a location.
+
+The CLI links the Ard compiler (`github.com/akonwi/ard/compiler`) and runs the
+same steps as `ard build` up to AIR: a module resolver for the project,
+`checker.VerifyDependencies` against `ard.lock`, a Go package resolver for FFI
+imports, the checker, then `air.LowerModulesWithOptions` with every rpc module
+as a lowering root. Lowering a module as a root declares all of its public
+functions, not only those the entry program happens to reach. Type errors are
+rendered with the compiler's own diagnostics.
+
+### Selecting procedures
+
+AIR lists more than top-level declarations as module functions: lifted
+closures and nested named functions are there too. The generator takes AIR
+functions that are public, have no receiver, aren't tests, and aren't `main`,
+and keeps only those the checker's module symbol table has as a top-level
+function definition.
+
+For each procedure it reads the signature from AIR:
+
+- **Injected parameters** are recognized by type: a struct named `Request`
+  from Dram's module, or a reference to Dram's `Response`. Dram's module path
+  is `dram`, or `_pkg_<hash>/dram` when lowered as a dependency.
+- **Subscriptions** return a generic instance of the `Watch` struct from
+  `dope/live` (again possibly under `_pkg_<hash>/`). The element type is its
+  single type argument.
+- **Wire types** are checked recursively (`checkWire`) for what can
+  round-trip through JSON. Unions, private types, `Result` inside values,
+  functions, and maps with other key types are rejected. Problems from every
+  procedure are collected and reported together.
+
+### Dependency types
+
+Dependency modules lower under internal paths, `_pkg_<hash>/<module>`.
+`checker.ProjectInfo.ImportPath` maps such a path back to the path the app
+imports it by (`geometry/units`), which `gen/rpc.ard` needs to name the type
+in an argument struct. Packages the app doesn't depend on directly have no
+import path. Their types can still be results, because the generated code
+never names them, but not parameters (`checkNameable`).
+
+In TypeScript, a dependency's type keeps its name unless the app has a type
+of the same name. Then it is prefixed with its module path
+(`GeometryUnitsUnit`).
+
+### Generic structs
+
+AIR gives every generic struct instance (`Page<Todo>`) concrete fields, plus a
+`Generic` link to the definition, whose fields use the type parameters. The
+TypeScript generator declares the definition once (`interface Page<T>`) and
+spells each use as an instance (`Page<Todo>`). Struct fields come from AIR in
+name order, not declaration order, so generated interfaces and schemas list
+them alphabetically.
+
+### `gen/rpc.ard`
+
+- One private argument struct per procedure, including procedures without
+  parameters, so every call goes through the same decoding. **Every field is
+  `T?`.** The generated code then never needs a zero value for an arbitrary
+  type, and a missing argument is `none` rather than a zero value. The
+  argument check rejects missing required arguments, so the handler unwraps
+  them with `.expect("checked by decode_args")`.
+- `schema()`: the parameter schema as a JSON raw string (see below).
+- `register(app)`: serves the client files with `dope::serve_file` and adds
+  one route per procedure. POST handlers call `dope::require_json`, then
+  `dope::decode_args`, then the function, and reply with `{"ok"}` or
+  `{"err"}`. Subscriptions are GET handlers that call
+  `dope::decode_query_args` and `live::serve`.
+- The output goes through Ard's formatter, so it reads like hand-formatted
+  code and `ard format --check` passes. The `dope new` template is formatted
+  the same way after the package name is filled in.
+
+Generated files are written only when their content changed, so the dev
+server's file watcher and Ard's build cache see no spurious change.
+
+### The client
+
+`gen/client/rpc.js` is a dependency-free ES module with a
+`// @ts-self-types="./rpc.d.ts"` header. Calls are `fetch` POSTs.
+Subscriptions are `EventSource`s on `?args=<JSON>`. `EventSource` doesn't
+expose a refused response's status or body, so when a subscription closes for
+good the client repeats the request with `fetch` to report the server's 400
+to `onError`.
+
+## Argument checking
+
+Arguments are checked against their Ard types before they are decoded
+([ADR 0005](adrs/0005-check-rpc-arguments-against-their-ard-types.md)).
+
+`encoding/json` alone can't decode RPC input strictly:
+
+- Ard's `Maybe.UnmarshalJSON` decodes its payload with a fresh
+  `json.Unmarshal`, so `Decoder.DisallowUnknownFields` stops at every `T?`,
+  which includes every top-level argument. `encoding/json/v2` was behind
+  `GOEXPERIMENT=jsonv2`.
+- It zero-fills missing and `null` fields.
+- It accepts any integer for an enum, which Ard's exhaustive `match` then
+  misreads.
+- It keeps the last of duplicate keys, matches field names
+  case-insensitively, and reports errors in Go terms.
+
+So `dope gen` describes each procedure's parameters as an `rpcargs.Schema`:
+primitive kinds, lists, maps, `maybe`, and references into a table of named
+structs (fields by JSON name) and enums (their discriminants). Types are keyed
+by module path and name, with generic arguments spelled out
+(`todos/rpc/shapes::Page<todos/rpc/shapes::Shape>`). The CLI imports the same
+Go package as the runtime, so the schema format is defined once.
+
+At run time `ffi/rpcargs` parses the schema once per distinct string and
+walks the request's JSON token stream against it. It stops at the first
+problem, with a path such as `todos[1].priority`, and writes back everything
+it doesn't drop. Unknown arguments and fields are dropped there, so the
+`json.Unmarshal` that follows can't match them case-insensitively. Any
+failure other than rejected input (a schema without the procedure, or a body
+the argument struct can't hold after passing the check) means `gen/` is out
+of date, and panics.
+
+Enums from Go packages are marked open in the schema and accept any integer.
+
+## Wire encoding
+
+dope uses Ard's own JSON encoding for results
+([ADR 0004](adrs/0004-encode-rpc-values-as-json-with-integer-enums-and-no-unions.md)).
+Ard encodes enums as integers. A union value encodes as its active member
+alone, untagged. Unions and `Result` values encode but don't decode. A tagged
+encoding would need a dope-side encoder, or a tagging attribute in Ard, which
+is one reason unions are left out.
+
+## Live hubs
+
+`live::Hub` is plain Ard: a mutex-guarded map from subscriber IDs to
+one-slot channels ([ADR 0006](adrs/0006-push-live-updates-through-in-process-hubs.md)).
+`publish` sends the new revision to each channel with a `select` that has a
+default arm: if the slot is full, a wake-up is already pending and covers
+this publish too. That is how bursts coalesce and why the publisher never
+blocks.
+
+`live::stream` subscribes, renders once, then loops on a `select` over the
+subscription's channel, the stream's `done()` receiver (closed when the
+client leaves or the server drains, Dram ADR 0005), and a 15-second
+`time::After` for keepalives. The subscription is closed by `defer`. No Go
+glue is involved: Ard's channels and `select` are enough.
+
+## The dev server
+
+`dope dev` is a reverse proxy in front of the app's latest build:
+
+- **Watching.** It polls the app directory and its path dependencies every
+  250 ms and waits 100 ms for a burst of saves to settle. `gen/`, `ard-out/`,
+  `node_modules/`, `bin/`, dotfiles, and nested packages are skipped. A
+  change under `public/` triggers a browser reload. A change to `.ard`,
+  `ard.toml`, `.go`, `go.mod`, `go.sum`, or a file under a path named in an
+  `embed::` call triggers a rebuild. Embedded paths are found by scanning
+  `embed::text|bytes|fs(...)` calls for string literals.
+- **Swapping.** A rebuild writes a new binary while the old process keeps
+  serving. Then incoming requests are held, the old process is stopped, and
+  the new one is started on a free loopback port with `DOPE_DEV_ROOT` set.
+  Held requests are released when it is ready, or after 30 seconds.
+- **Errors.** A failed build is kept as an error page, served for every
+  request until the next good build.
+- **Reloads.** Full HTML pages get an inline script that listens on
+  `/_dope/dev/events`. Datastar requests, and compressed responses, are left
+  alone.
+- **Streaming.** The proxy runs each request in full duplex. Otherwise
+  net/http closes the inbound request body once the response starts, which
+  for an event stream is immediately; the transport's last read of the
+  forwarded body then fails, and it drops the upstream connection mid-reply.
+- `dope::mount_static` reads `DOPE_DEV_ROOT` and serves `public/` from disk.
+  `dope::listen` turns compression off and keeps its start and stop lines
+  quiet.
+
+## The export crawler
+
+`dope export` builds the app, runs it with `DOPE_EXPORT=1` on a free loopback
+port, and crawls it
+([ADR 0008](adrs/0008-export-static-sites-by-crawling-the-app.md)). Links are
+found with regular expressions, not a parser: `href`, `src`, and `srcset` in
+HTML, `url()` and `@import` in CSS, and relative static and dynamic imports
+in JavaScript. Pages are flagged as needing the server when their HTML
+contains a Datastar action (`@get(`, `@post(`, ...) or references
+`/_dope/rpc.js` or `/_rpc/`. The 404 page is found by requesting a path no
+app defines. Under export, `dope::listen` logs nothing by default and
+compression is off.
+
+## Versions
+
+The library and CLI share the version in `version.ard`
+([ADR 0009](adrs/0009-release-the-cli-and-library-under-one-version.md)).
+Ard manifests have no version field, and path dependencies lock no version,
+so dope keeps its own.
+
+The repository root is also a Go package, `github.com/akonwi/dope`
+(`version.go`), which embeds `version.ard` and `ard.toml`. A Go file at the
+root of an Ard package doesn't affect Ard. The CLI's `go.mod` replaces that
+module with `../..`, so the CLI always reads the version and Ard constraint of
+the checkout it is built from.
+
+The compiler's Go module, `github.com/akonwi/ard/compiler`, exists from Ard
+0.49.0 (tagged `compiler/vX.Y.Z` alongside `vX.Y.Z`), which is also the first
+release with `ProjectInfo.ImportPath`. Its `checker` and `air` packages are
+compiler internals with no stability promise, so the CLI pins one version and
+checks the installed `ard` against dope's minimum separately.
+
+## Go code and dependencies
+
+- **Third-party Go modules** work from a dependency package's own `go.mod`:
+  goldmark is required by dope's, and `dope/markdown` imports it with
+  `use go:github.com/yuin/goldmark`. Apps need no Go setup.
+- **A package's own Go code** under `ffi/` is importable from its dependents.
+  The generated code and `dope.ard` use
+  `use go:github.com/akonwi/dope/ffi/rpcargs`, which resolves through the
+  `replace` in the `go.mod` that Ard generates for the build.
+- **Dram** must be the same package for the app and dope, because a second
+  source would be a distinct `dram::App`
+  ([ADR 0010](adrs/0010-pin-dram-by-commit-and-share-one-dram-source.md)).
+
+## Decision records
+
+Lasting decisions are recorded in [docs/adrs](adrs/):
+
+- [0001: Record Architecture Decisions](adrs/0001-record-architecture-decisions.md)
+- [0002: Build Apps as One Binary on Dram](adrs/0002-build-apps-as-one-binary-on-dram.md)
+- [0003: Define RPC Procedures by Convention and Type the Client from the Compiler](adrs/0003-define-rpc-procedures-by-convention-and-type-the-client-from-the-compiler.md)
+- [0004: Encode RPC Values as JSON with Integer Enums and No Unions](adrs/0004-encode-rpc-values-as-json-with-integer-enums-and-no-unions.md)
+- [0005: Check RPC Arguments Against Their Ard Types](adrs/0005-check-rpc-arguments-against-their-ard-types.md)
+- [0006: Push Live Updates Through In-Process Hubs](adrs/0006-push-live-updates-through-in-process-hubs.md)
+- [0007: Build HTML with Named-Argument Element Functions](adrs/0007-build-html-with-named-argument-element-functions.md)
+- [0008: Export Static Sites by Crawling the App](adrs/0008-export-static-sites-by-crawling-the-app.md)
+- [0009: Release the CLI and Library Under One Version](adrs/0009-release-the-cli-and-library-under-one-version.md)
+- [0010: Pin Dram by Commit and Share One Dram Source](adrs/0010-pin-dram-by-commit-and-share-one-dram-source.md)
+- [0011: Scaffold Apps with `dope new`](adrs/0011-scaffold-apps-with-dope-new.md)
+- [0012: Make `dope::listen` Production-Ready by Default](adrs/0012-make-dope-listen-production-ready-by-default.md)
+- [0013: Layer CSRF Guards on Dram's Secure Defaults](adrs/0013-layer-csrf-guards-on-drams-secure-defaults.md)
