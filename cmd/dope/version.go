@@ -21,7 +21,7 @@ import (
 // constraint. Both files are embedded from the dope module, so neither value
 // is repeated here.
 var (
-	dopeVersion  = mustParse(parseDopeVersion(dope.VersionArd))
+	dopeVersion   = mustParse(parseDopeVersion(dope.VersionArd))
 	ardConstraint = mustParse(parseArdConstraint(dope.Manifest))
 )
 

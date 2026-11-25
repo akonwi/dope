@@ -149,7 +149,7 @@ when a signature can't cross the wire. See [RPC](rpc.md).
 
 ```sh
 $ dope version
-dope 0.1.0 (needs Ard >= 0.49.0)
+dope 0.2.0 (needs Ard >= 0.49.0)
 ```
 
 ## Environment variables
