@@ -3,5 +3,5 @@ ard = ">= 0.49.0"
 
 [dependencies]
 dope = { path = "../.." }
-dram = { git = "https://github.com/akonwi/dram.git", commit = "1fa5320" }
+dram = { git = "https://github.com/akonwi/dram.git", commit = "9354b7f" }
 geometry = { path = "../geometry" }

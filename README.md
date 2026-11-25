@@ -50,8 +50,8 @@ fn main() {
 
 - `dope::listen(app, port: Int?)` listens on `$PORT` when set (`dope dev`
   and `dope export` set it), otherwise on `port`, and on `$HOST` (default
-  `0.0.0.0`). It logs requests, gzips text, sends security headers, and
-  shuts down gracefully on SIGTERM; see [Running in production](#running-in-production). With no
+  `0.0.0.0`). It logs requests, gzips text, and shuts down gracefully on
+  SIGTERM; see [Running in production](#running-in-production). With no
   port, or when the server can't start, it panics.
 - `dope::mount_static(app, files, not_found: Handler?)` serves the embed for
   every unmatched GET/HEAD; `/` and directories resolve to `index.html`. An
@@ -196,14 +196,14 @@ app.post("/todos", fn(request, response) {
 
 - `ds::mount(app)` serves a bundled Datastar v1.0.5 at `/_dope/datastar.js`
   (no CDN; `ds::client()` is its script tag).
-- Guard every route that changes state (POST, PUT, PATCH, DELETE) with
+- Dram already rejects cross-origin requests that change state on every
+  route (see [Security defaults](#running-in-production)). Datastar routes
+  that change state (POST, PUT, PATCH, DELETE) add a second guard,
   `if ds::require_datastar(request, response) { ... }`. It replies 403
   unless the request has the `Datastar-Request` header, which Datastar's
   actions send and which a cross-site `<form>` can't (and a cross-origin
-  `fetch` can't without a CORS preflight). Don't rely on cookie `SameSite`
-  alone: `Lax` doesn't stop sibling subdomains, `None` stops nothing.
-  `ds::is_datastar(request)` is the check without the reply. Keep GET
-  routes free of side effects.
+  `fetch` can't without a CORS preflight). `ds::is_datastar(request)` is
+  the check without the reply. Keep GET routes free of side effects.
 - `ds::read_signals(request, &mut target)` decodes the page's signals (query
   string for GET/DELETE, body otherwise).
 - One-shot replies: `ds::respond(response, html, selector:, mode:)`,
@@ -386,7 +386,8 @@ Go (`ffi/rpcargs`) and then decodes it with `encoding/json` as before.
 POST procedures take only `Content-Type: application/json` (any case, with
 parameters such as `; charset=utf-8`). Anything else, no Content-Type, or
 more than one, is a 415 `{"error": "RPC calls must have Content-Type: application/json"}`
-before any decoding. This is the CSRF guard: a cross-site `<form>` can
+before any decoding. This is a second CSRF guard, behind Dram's
+cross-origin check: a cross-site `<form>` can
 post a JSON-shaped body, but only as `text/plain`, form-urlencoded or
 multipart, and a cross-origin `fetch` with a JSON content type needs a CORS
 preflight, which dope doesn't grant (if your app adds CORS, allow only
@@ -521,18 +522,11 @@ fn whoami(request: dram::Request) Str {
   doesn't re-post the form. It refuses off-site targets unless passed
   `external: true`. Filter a `next` parameter through `dram::local_path` so
   `/login?next=//evil.example` falls back to `/` instead of failing.
-- **CSRF.** `SameSite=Lax` keeps the cookie off cross-site POSTs, but it is
-  a backstop, not the guard: sibling subdomains count as same-site. RPC
-  POSTs require `application/json` and Datastar routes use
-  `ds::require_datastar` (see above), so procedures and actions stay
-  protected. The plain-form `/login` and `/logout` above are not; a forged
-  form could at worst sign a user out, or into another account. Watch
-  procedures are GETs and must not change state.
-- **Security headers.** `listen` registers its headers last, inside your
-  middleware, so responses your middleware completes without calling `next`
-  (the redirect and 401 above) don't get them. To cover those too, pass
-  `security_headers: false` to `listen` and register
-  `dram::security_headers()` before the auth middleware.
+- **CSRF.** Dram rejects cross-origin POSTs to every route, so a forged
+  form on another site can't sign a user in or out (see Security defaults
+  below). RPC procedures and Datastar actions have their own guards too,
+  and `SameSite=Lax` keeps the cookie off cross-site POSTs as a backstop.
+  Watch procedures are GETs and must not change state.
 - Sessions here live in memory, so they end on restart and aren't shared
   between instances. Keep them in your database for either.
 
@@ -540,7 +534,7 @@ fn whoami(request: dram::Request) Str {
 
 `dope build` produces one binary; run it with `PORT` (and optionally `HOST`)
 set. `dope::listen` takes optional named arguments for what follows:
-`host:`, `log:`, `compress:`, `shutdown_timeout_ms:`, `security_headers:`.
+`host:`, `log:`, `compress:`, `shutdown_timeout_ms:`.
 
 - **Address.** `$HOST`, else `host:`, else `0.0.0.0`, so the app is reachable
   in a container. Set `HOST=127.0.0.1` behind a local reverse proxy. `dope
@@ -572,24 +566,28 @@ set. `dope::listen` takes optional named arguments for what follows:
   compressed. Compressed embedded files are cached. Off with
   `compress: false` or `DOPE_COMPRESS=off` (e.g. when a proxy compresses),
   and always off under `dope dev` and `dope export`.
-- **Security headers.** `listen` adds Dram's `dram::security_headers()` to
-  every response, in `dope dev` too: `X-Content-Type-Options: nosniff`,
-  `X-Frame-Options: SAMEORIGIN` and `Content-Security-Policy: frame-ancestors
-  'self'` (no framing by other sites), and `Referrer-Policy:
-  strict-origin-when-cross-origin`. A header your handler sets is never
-  replaced, so a page can send its own CSP. There is no HSTS or other CSP by
-  default. For your own policy, pass `security_headers: false` and register
-  it yourself:
+- **Security defaults** come from Dram and apply in `dope dev` too:
+  - Every response gets `X-Content-Type-Options: nosniff`,
+    `X-Frame-Options: SAMEORIGIN` and `Content-Security-Policy:
+    frame-ancestors 'self'` (no framing by other sites), and
+    `Referrer-Policy: strict-origin-when-cross-origin`. A header your
+    handler sets is never replaced, so a page can send its own CSP. There
+    is no HSTS or content CSP by default.
+  - Cross-origin requests that could change state are rejected with 403:
+    POST, PUT, PATCH and DELETE must come from the app's own pages
+    (`Sec-Fetch-Site: same-origin`, or a matching `Origin`). Requests from
+    curl, servers and webhooks carry neither header and pass.
+
+  Customize either on the app before `listen`; see Dram's README:
 
   ```ard
-  app.use(dram::security_headers(csp: "default-src 'self'", hsts_max_age: 31_536_000))
-  dope::listen(app, 3000, security_headers: false)
+  app.security_headers(csp: "default-src 'self'", hsts_max_age: 31_536_000)
+  app.cross_origin_protection(trusted_origins: ["https://accounts.example.com"])
+  let hooks = &mut app.group("/hooks")
+  hooks.allow_cross_origin()  // e.g. payment callbacks posted from another site
   ```
 
-  Without `false`, dope's default runs inside your middleware and decides
-  first, so your global policy would be ignored. A policy on a route group
-  (`group.use(...)`) wins either way. `dope export` writes plain files, so a
-  static host sets its own headers.
+  `dope export` writes plain files, so a static host sets its own headers.
 - **Caching.** `mount_static` files, `/_dope/rpc.js` and `serve_file` get a
   content-hash `ETag` and `Cache-Control: no-cache`, so browsers revalidate
   with a cheap 304 and see a deploy at once. Dram answers the 304s, matching

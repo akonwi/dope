@@ -16,7 +16,7 @@ fn main() {
   rpc::register(app)
   dope::mount_static(app, public)
   // $PORT when set (`dope dev` sets it), otherwise 3000; $HOST, otherwise
-  // 0.0.0.0. Logs requests, gzips text, sends security headers, and on
-  // SIGTERM finishes in-flight requests before exiting.
+  // 0.0.0.0. Logs requests, gzips text, and on SIGTERM finishes in-flight
+  // requests before exiting.
   dope::listen(app, 3000)
 }

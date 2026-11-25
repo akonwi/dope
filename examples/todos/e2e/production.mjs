@@ -131,6 +131,20 @@ check("security headers on pages", secured(html), JSON.stringify(html.headers));
 check("security headers on assets and 304s", secured(plain) && secured(revalidated));
 check("security headers on 404s", secured(missing));
 
+// Cross-origin protection (Dram, on by default) runs before dope's own guards.
+const crossOrigin = (res) => res.status === 403 && res.body.toString() === "Forbidden: cross-origin request";
+const forgedRpc = await request("/_rpc/todos.add", { method: "POST", headers: { "Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example", "Content-Type": "application/json" } });
+check("cross-site RPC POST -> 403", crossOrigin(forgedRpc), `${forgedRpc.status} ${forgedRpc.body}`);
+const forgedAction = await request("/todos", { method: "POST", headers: { "Sec-Fetch-Site": "same-site", "Datastar-Request": "true" } });
+check("same-site Datastar POST -> 403", crossOrigin(forgedAction), `${forgedAction.status} ${forgedAction.body}`);
+const oldBrowser = await request("/todos", { method: "POST", headers: { "Origin": "https://evil.example" } });
+check("foreign Origin without Sec-Fetch-Site -> 403", crossOrigin(oldBrowser), `${oldBrowser.status}`);
+check("rejection carries security headers", secured(forgedRpc));
+const sameOriginRpc = await request("/_rpc/todos.add", { method: "POST", headers: { "Sec-Fetch-Site": "same-origin" } });
+check("same-origin RPC passes to require_json (415)", sameOriginRpc.status === 415, `${sameOriginRpc.status}`);
+const sameOriginAction = await request("/todos", { method: "POST", headers: { "Origin": `http://127.0.0.1:${PORT}` } });
+check("matching Origin passes to require_datastar (403 not a Datastar request)", sameOriginAction.status === 403 && /not a Datastar request/.test(sameOriginAction.body.toString()), `${sameOriginAction.status} ${sameOriginAction.body}`);
+
 // Event stream: never compressed, ends cleanly on SIGTERM.
 const stream = await new Promise((resolve, reject) => {
   const req = http.get(R + "/todos/live", { headers: { "Accept-Encoding": "gzip" } }, (res) => {

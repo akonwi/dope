@@ -45,13 +45,6 @@ enum Log {
 ///   1 KiB or more when the client accepts it; never for event streams. Off with `compress: false` or
 ///   `$DOPE_COMPRESS=off` (e.g. behind a proxy that compresses), and always
 ///   off under `dope dev` and `dope export`.
-/// - Security headers: Dram's `dram::security_headers()` on every response
-///   (`nosniff`, `X-Frame-Options: SAMEORIGIN` and `frame-ancestors 'self'`,
-///   `Referrer-Policy: strict-origin-when-cross-origin`), filling only
-///   headers a response doesn't already have. For your own policy, pass
-///   `security_headers: false` and register `dram::security_headers(...)`
-///   yourself; otherwise this one runs inside yours and decides first. Group
-///   policies (`group.use`) win without it.
 /// - `GET /_dope/health` answers 200 `ok`, or 503 while shutting down.
 ///
 /// Panics when no port is given or the server can't start.
@@ -62,7 +55,6 @@ fn listen(
   log: Log?,
   compress: Bool?,
   shutdown_timeout_ms: Int?,
-  security_headers: Bool?,
 ) {
   let chosen = listen_port(port)
   let bind_host = match os::Getenv("HOST") {
@@ -82,9 +74,6 @@ fn listen(
   })
   if compress.or(true) and os::Getenv("DOPE_COMPRESS") != "off" and not tooling {
     app.compress()
-  }
-  if security_headers.or(true) {
-    app.use(dram::security_headers())
   }
   match format {
     Log::off => (),
