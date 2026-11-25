@@ -12,7 +12,6 @@ Ard shapes what such an API can look like:
 
 - There are no default parameters or variadics. Nullable parameters work as optional named arguments: callers omit any, pass them in any order, and pass plain values, which are wrapped (Ard ADR 0041).
 - `select`, `type`, and `for` are keywords, even as argument labels.
-- A bare `match` can't be a list element. In parentheses it parses, but `ard format` refuses to format the file.
 - A union such as `type Node = Str | Html` works as a parameter type, but lists aren't covariant: `[Html]` isn't a `[Node]`.
 
 The first version had positional helpers for single attributes. It was replaced by the API below. In that redesign, two further changes were proposed and declined by the user: accepting `Str | Html` children so `h::text` could go, and Datastar-specific named arguments such as `on_click:` in place of `attrs: [ds::on(...)]`.
@@ -27,7 +26,7 @@ The first version had positional helpers for single attributes. It was replaced 
 - `h::el(tag, ...)` and `h::void_el(tag, ...)` cover any other element.
 - Text is escaped. `h::text` makes a text node; `h::raw` inserts trusted markup without escaping.
 - `attrs` takes `h::Attr` values from `h::attr`, `h::flag`, `h::aria`, and the Datastar helpers in `dope/datastar` (`ds::on`, `ds::bind`, `ds::show`, ...). Datastar stays in `attrs`.
-- Conditionals have helpers so they don't need a `match` in a list: `h::classes`, `h::attr_if`, `h::when`, and `h::each` for lists.
+- Conditionals and lists have helpers: `h::classes`, `h::attr_if`, `h::when`, and `h::each`.
 - `h::document` builds the page shell; `h::fragment` joins nodes.
 
 ## Alternatives Considered

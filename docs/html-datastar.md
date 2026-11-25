@@ -295,9 +295,8 @@ check without the reply. Keep GET routes free of side effects. See
 
 - `select`, `type`, and `for` are keywords, even as argument labels, hence
   `h::select_`, `type_:`, and `for_:`.
-- A `match` can't be a list element as written; in parentheses it parses, but
-  `ard format` refuses the file. Use `h::classes`, `h::attr_if`, or
-  `h::when`, or compute the value in a `let` first.
+- For conditional classes, attributes, and children, use `h::classes`,
+  `h::attr_if`, and `h::when`.
 - `if` can't initialize a `let`; use `match` on a `Bool`.
 - Children are `[Html]`. Wrap a string with `h::text`, or pass it as
   `text:`.
