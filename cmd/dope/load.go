@@ -60,8 +60,6 @@ func findApp(dir string) (*app, error) {
 // loaded is an app's rpc modules, checked and lowered.
 type loaded struct {
 	Prog *air.Program
-	// Modules maps a module path to its checked module.
-	Modules map[string]checker.Module
 	// Project resolves dependency module paths ("_pkg_<hash>/...") to the
 	// paths the app imports them by.
 	Project *checker.ProjectInfo
@@ -121,5 +119,5 @@ func loadRPC(a *app, diag io.Writer) (*loaded, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &loaded{Prog: prog, Modules: byPath, Project: project}, nil
+	return &loaded{Prog: prog, Project: project}, nil
 }

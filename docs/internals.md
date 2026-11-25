@@ -52,11 +52,14 @@ rendered with the compiler's own diagnostics.
 
 ### Selecting procedures
 
-AIR lists more than top-level declarations as module functions: lifted
-closures and nested named functions are there too. The generator takes AIR
-functions that are public, have no receiver, aren't tests, and aren't `main`,
-and keeps only those the checker's module symbol table has as a top-level
-function definition.
+AIR lists more than top-level declarations as module functions: methods,
+static functions, and the closures and nested named functions lowering lifts
+out of bodies are there too. `Function.Kind` tells declarations
+(`FunctionDeclared`) from methods, closures, and nested functions. Static
+functions (`fn Type::name`) are declarations as well, and AIR marks them only
+by the `::` in their name, which a plain `fn` name can't contain. The generator
+takes declared functions that are public, aren't tests, aren't `main`, and
+aren't static (`isProcedure` in `model.go`).
 
 For each procedure it reads the signature from AIR:
 

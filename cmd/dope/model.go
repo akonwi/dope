@@ -69,7 +69,7 @@ func (m *model) isVoid(id air.TypeID) bool {
 }
 
 func buildModel(a *app, l *loaded) (*model, error) {
-	prog, modules := l.Prog, l.Modules
+	prog := l.Prog
 	m := &model{Prog: prog, Project: l.Project}
 	var problems []string
 	for _, path := range a.RPCModules {
@@ -80,13 +80,7 @@ func buildModel(a *app, l *loaded) (*model, error) {
 			}
 			for _, fid := range mod.Functions {
 				fn := prog.Functions[fid]
-				if fn.Private || fn.Receiver != air.NoType || fn.IsTest || fn.Name == "main" {
-					continue
-				}
-				// AIR also lists closures; only public top-level declarations
-				// in the checker's symbol table are procedures.
-				def, ok := modules[path].Get(fn.Name).Type.(*checker.FunctionDef)
-				if !ok || def.Receiver != "" || def.LocalNamed {
+				if !isProcedure(fn) {
 					continue
 				}
 				proc := procedure{Module: path, Group: group, Name: fn.Name, Return: fn.Signature.Return}
@@ -120,6 +114,17 @@ func buildModel(a *app, l *loaded) (*model, error) {
 		return nil, fmt.Errorf("unsupported rpc signatures:\n  %s", strings.Join(problems, "\n  "))
 	}
 	return m, nil
+}
+
+// isProcedure reports whether an rpc module function is a procedure: a public
+// top-level fn declaration. Module.Functions also holds methods and the
+// closures and nested functions lowering lifts out of bodies; Kind tells
+// those apart. Static functions are FunctionDeclared too, and AIR has no
+// field for them: only their "Type::name" form, which a plain fn name can't
+// take.
+func isProcedure(fn air.Function) bool {
+	return fn.Kind == air.FunctionDeclared && !fn.Private && !fn.IsTest &&
+		fn.Name != "main" && !strings.Contains(fn.Name, "::")
 }
 
 func (m *model) injectedKind(id air.TypeID) paramKind {
