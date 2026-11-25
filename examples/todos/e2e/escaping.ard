@@ -1,0 +1,26 @@
+// Prints buttons whose Datastar actions carry hostile path segments, for
+// e2e/escaping.mjs. Run from examples/todos: `ard run e2e/escaping.ard`.
+use dope/datastar as ds
+use dope/html as h
+use go:fmt
+
+fn main() {
+  let segments = [
+    "x');window.pwned=1;('",
+    "a\\');window.pwned=2;//",
+    "line\nbreak",
+    "sep\u2028arator",
+    "it's 100%25 'ok'",
+  ]
+  let buttons = &mut List::new<h::Html>()
+  for segment, index in segments {
+    buttons.push(
+      h::button(
+        id: "b{index}",
+        text: "go",
+        attrs: [ds::on("click", ds::get("/escaping/{segment}", query: ["q": segment]))],
+      ),
+    )
+  }
+  fmt::Print(h::fragment(buttons.*).to_str())
+}

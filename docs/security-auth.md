@@ -87,11 +87,17 @@ Dram's check doesn't cover GET, and neither does dope's:
 ## Escaping
 
 `dope/html` HTML-escapes text and attribute values, and `markdown::render`
-drops raw HTML from Markdown. `h::raw` (or building `h::Html` directly)
-bypasses escaping. Escaping doesn't validate what a value means: URLs
-(`javascript:`), `style:`, Datastar expressions and action URLs, attribute
-names, and `h::el` tags must come from code or be validated, not taken from
-raw user input. See [escaping](html-datastar.md#escaping).
+drops raw HTML from Markdown. Tags and attribute names are checked: an
+invalid one panics. Datastar action URLs (`ds::get`, `ds::post`, ...) have
+`'`, `\`, and control characters percent-encoded, so a path segment from
+user data can't end the expression's string. `h::raw` (or building
+`h::Html` directly, which is the same) bypasses escaping.
+
+Escaping doesn't validate what a value means: URLs (`javascript:`, or an
+action URL pointing at another route), `style:`, and Datastar expressions
+(`ds::show`, `ds::on`, ...), which are code, must come from code or be
+validated, not taken from raw user input. See
+[escaping](html-datastar.md#escaping).
 
 ## Development server
 

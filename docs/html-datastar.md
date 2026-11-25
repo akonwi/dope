@@ -45,7 +45,9 @@ fn register(app: &mut dram::App) {
 }
 ```
 
-`dope::page(response, html)` replies 200 with an HTML document.
+`dope::page(response, html)` replies 200 with an HTML document. To get the
+markup of an `h::Html` as a string, call `html.to_str()`; string
+interpolation (`"{html}"`) does the same.
 
 ## Elements and attributes
 
@@ -88,7 +90,8 @@ There are functions for text (`p`, `span`, `em`, `strong`, `small`, `b`,
 and `hr`. `h::stylesheet(url)` links a stylesheet.
 
 For any other element, `h::el(tag, ...)` takes the common arguments and
-`h::void_el(tag, ...)` makes one without children or a closing tag:
+`h::void_el(tag, ...)` makes one without children or a closing tag. `tag`
+must be an ASCII letter followed by letters, digits, and `-`:
 
 ```ard
 h::el("progress", attrs: [h::attr("value", "70"), h::attr("max", "100")])
@@ -101,6 +104,10 @@ Attributes for `attrs`:
 - `h::aria(name, value)`: `aria-name="value"`
 - `h::none()`: nothing
 - the Datastar helpers below
+
+Attribute names must not be empty or contain whitespace, control
+characters, `"`, `'`, `<`, `>`, `/`, or `=`. Names such as `data-x`,
+`aria-busy`, and Datastar's `data-on:click__debounce.500ms` are fine.
 
 ## Conditionals and lists
 
@@ -150,22 +157,38 @@ Text is HTML-escaped: `text:` arguments, `h::text(...)`, attribute values,
 and the document title. Data can't inject markup or break out of an
 attribute.
 
+Names are checked, not escaped. A tag passed to `h::el` or `h::void_el`, or
+an attribute name passed to `h::attr`, `h::flag`, `h::aria`, or a Datastar
+helper, that isn't valid (see [elements and
+attributes](#elements-and-attributes)) panics with a message naming it,
+such as `dope/html: invalid attribute name "a b"`. Names come from code, so
+an invalid one is a bug, found the first time the page renders. `h::none()`
+still renders nothing.
+
+Action URLs are made safe for their quotes. `ds::get`, `ds::post`, ... put
+the URL inside a single-quoted JavaScript string, so they percent-encode the
+characters that could end or break it: `'` (`%27`), `\` (`%5C`), control
+characters such as a newline (`%0A`), and U+2028 and U+2029. The URL means
+the same, and existing `%XX` escapes are kept. `query:` keys and values are
+URL-encoded as before. A path segment from user data, as in
+`ds::delete("/notes/{note.slug}")`, can't run script.
+
 Escaping doesn't make every value safe in its context:
 
-- `h::raw(markup)`, or building `h::Html{value: ...}` directly, inserts
-  markup unescaped. Use either only for markup you produced or sanitized,
-  such as `markdown::render` output.
-- Attribute names (`h::attr`, `h::flag`, Datastar helpers) and the tag of
-  `h::el` are written as given.
+- `h::raw(markup)`, or building `h::Html{value: ...}` directly (the two are
+  the same), inserts markup unescaped. Use either only for markup you
+  produced or sanitized, such as `markdown::render` output. To read markup,
+  use `html.to_str()`.
 - URLs are not checked: `href: "javascript:..."` is still a script.
   Validate user-supplied URLs (for example, allow only `https:` and paths).
+  An action URL is still requested as given, so one taken whole from user
+  data can point at any route or another origin.
 - `style:` is CSS, and Datastar attributes hold expressions that run in the
-  browser. The URL passed to `ds::get`, `ds::post`, ... is placed inside the
-  expression's quotes as given; only `query:` values are encoded.
+  browser. The expressions passed to `ds::show`, `ds::on`, `ds::text`,
+  `ds::effect`, ... are code and are not escaped.
 
-Build names, URLs, styles, and Datastar expressions from code and trusted
-values, not raw user input. Pass user data as text, as signals, or in
-`query:`.
+Build URLs, styles, and Datastar expressions from code and trusted values,
+not raw user input. Pass user data as text, as signals, or in `query:`.
 
 ## Datastar
 

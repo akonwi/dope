@@ -6,6 +6,7 @@ use dram
 use go:encoding/json
 use go:net/url as neturl
 use go:strings
+use go:unicode
 
 // How patched elements are applied to the page.
 enum Mode {
@@ -71,7 +72,7 @@ fn respond(response: &mut dram::Response, content: html::Html, selector: Str?, m
     how => response.headers.set("datastar-mode", mode_name(how)),
     _ => (),
   }
-  response.data(200, "text/html; charset=utf-8", content.value.bytes())
+  response.data(200, "text/html; charset=utf-8", content.to_str().bytes())
 }
 
 // Reply with signals to merge into the page's signal store.
@@ -99,8 +100,9 @@ fn patch_elements(stream: &mut dram::EventStream, content: html::Html, selector:
   if how != Mode::outer {
     lines.push("mode {mode_name(how)}")
   }
-  if content.value != "" {
-    lines.push(prefix_lines("elements", content.value))
+  let markup = content.to_str()
+  if markup != "" {
+    lines.push(prefix_lines("elements", markup))
   }
   stream.send(data: strings::Join(lines.*, "\n"), event: "datastar-patch-elements")
 }
@@ -197,6 +199,9 @@ fn indicator(signal: Str) html::Attr {
 
 // Actions, for use inside attribute expressions. `query` is appended to the
 // URL, URL-encoded and sorted by key: `get("/search", query: ["page": "2"])`.
+// The URL is placed in a single-quoted JavaScript string, so the characters
+// that could end or break that string (`'`, `\`, control characters, U+2028
+// and U+2029) are percent-encoded; the URL keeps its meaning.
 
 fn get(url: Str, query: [Str: Str]?) Str {
   "@get('{with_query(url, query)}')"
@@ -215,6 +220,7 @@ fn delete(url: Str, query: [Str: Str]?) Str {
 }
 
 private fn with_query(url: Str, query: [Str: Str]?) Str {
+  let base = quotable(url)
   let params = query.or([:])
   let keys = &mut params.keys()
   keys.sort(fn(a: Str, b: Str) Bool {
@@ -225,12 +231,36 @@ private fn with_query(url: Str, query: [Str: Str]?) Str {
     pairs.push("{neturl::QueryEscape(key)}={neturl::QueryEscape(params.get(key).or(""))}")
   }
   match pairs.size() == 0 {
-    true => url,
+    true => base,
     false => {
-      match strings::Contains(url, "?") {
-        true => "{url}&{strings::Join(pairs.*, "&")}",
-        false => "{url}?{strings::Join(pairs.*, "&")}",
+      match strings::Contains(base, "?") {
+        true => "{base}&{strings::Join(pairs.*, "&")}",
+        false => "{base}?{strings::Join(pairs.*, "&")}",
       }
     },
   }
+}
+
+// `url` with every character that could end or break a single-quoted
+// JavaScript string percent-encoded as UTF-8. Existing `%XX` escapes are
+// left as they are.
+private fn quotable(url: Str) Str {
+  match strings::ContainsFunc(url, breaks_quotes) {
+    false => url,
+    true => {
+      let parts = &mut List::new<Str>()
+      for character in url {
+        let piece = "{character}"
+        match breaks_quotes(Int32::from(character)) {
+          true => parts.push(neturl::PathEscape(piece)),
+          false => parts.push(piece),
+        }
+      }
+      strings::Join(parts.*, "")
+    },
+  }
+}
+
+private fn breaks_quotes(code: Int32) Bool {
+  code == 39 or code == 92 or unicode::IsControl(code) or code == 8232 or code == 8233
 }

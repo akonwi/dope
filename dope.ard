@@ -563,5 +563,5 @@ fn reply_void(response: &mut dram::Response) {
 
 // Reply with a full HTML page.
 fn page(response: &mut dram::Response, document: html::Html) {
-  response.data(200, "text/html; charset=utf-8", document.value.bytes())
+  response.data(200, "text/html; charset=utf-8", document.to_str().bytes())
 }

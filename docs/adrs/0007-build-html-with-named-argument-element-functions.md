@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. Amended by [0014](./0014-validate-html-names-and-encode-datastar-action-urls.md).
 
 ## Context
 

@@ -2,6 +2,7 @@ use ard/testing
 
 use dope/datastar as ds
 use dope/html as h
+use go:strings
 
 private fn same(got: Str, want: Str) Void!Str {
   testing::assert(got == want, "got {got}, want {want}")
@@ -14,14 +15,14 @@ test fn classes_keeps_enabled_names_in_order() Void!Str {
 }
 
 test fn empty_class_is_omitted() Void!Str {
-  try same(h::li(class: h::classes([("done", false)]), text: "x").value, "<li>x</li>")
-  try same(h::li(class: "done", text: "x").value, "<li class=\"done\">x</li>")
+  try same(h::li(class: h::classes([("done", false)]), text: "x").to_str(), "<li>x</li>")
+  try same(h::li(class: "done", text: "x").to_str(), "<li class=\"done\">x</li>")
   testing::pass()
 }
 
 test fn attr_if_renders_only_when_true() Void!Str {
-  try same(h::div(attrs: [h::attr_if(false, ds::show("$q"))]).value, "<div></div>")
-  try same(h::div(attrs: [h::attr_if(true, ds::show("$q"))]).value, "<div data-show=\"$q\"></div>")
+  try same(h::div(attrs: [h::attr_if(false, ds::show("$q"))]).to_str(), "<div></div>")
+  try same(h::div(attrs: [h::attr_if(true, ds::show("$q"))]).to_str(), "<div data-show=\"$q\"></div>")
   testing::pass()
 }
 
@@ -35,12 +36,12 @@ test fn common_attributes_render_after_element_ones() Void!Str {
     hidden: true,
   )
   try same(
-    button.value,
+    button.to_str(),
     "<button class=\"x\" type=\"button\" title=\"Delete it\" hidden aria-label=\"Delete\">×</button>",
   )
-  try same(h::td(colspan: 2, text: "a").value, "<td colspan=\"2\">a</td>")
+  try same(h::td(colspan: 2, text: "a").to_str(), "<td colspan=\"2\">a</td>")
   try same(
-    h::input(type_: "number", min: "1", max: "9", required: true, maxlength: 2).value,
+    h::input(type_: "number", min: "1", max: "9", required: true, maxlength: 2).to_str(),
     "<input type=\"number\" required min=\"1\" max=\"9\" maxlength=\"2\">",
   )
   testing::pass()
@@ -52,13 +53,13 @@ test fn document_lang_and_body_attributes() Void!Str {
     lang: "fr",
     body_class: "dark",
     body_attrs: [ds::signals(["q": ""])],
-  ).value
+  ).to_str()
   try testing::assert(
     page == "<!doctype html><html lang=\"fr\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>t</title></head><body class=\"dark\" data-signals=\"{{&#34;q&#34;:&#34;&#34;}}\"></body></html>",
     page,
   )
   try same(
-    h::document("t").value,
+    h::document("t").to_str(),
     "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>t</title></head><body></body></html>",
   )
   testing::pass()
@@ -68,5 +69,172 @@ test fn actions_append_sorted_encoded_query() Void!Str {
   try same(ds::get("/search"), "@get('/search')")
   try same(ds::get("/search", query: ["q": "a b&c", "page": "2"]), "@get('/search?page=2&q=a+b%26c')")
   try same(ds::delete("/x?y=1", query: ["it's": "o'k"]), "@delete('/x?y=1&it%27s=o%27k')")
+  testing::pass()
+}
+
+test fn actions_encode_characters_that_end_the_string() Void!Str {
+  try same(ds::get("/todos/x');alert(1);('"), "@get('/todos/x%27);alert(1);(%27')")
+  try same(ds::post("/a\\'b"), "@post('/a%5C%27b')")
+  try same(ds::put("/a\nb\rc\u2028d\u2029e"), "@put('/a%0Ab%0Dc%E2%80%A8d%E2%80%A9e')")
+  try same(ds::patch("/café/a b/%27", query: ["q": "'"]), "@patch('/café/a b/%27?q=%27')")
+  try same(ds::delete("/x'?y=1", query: ["z": "2"]), "@delete('/x%27?y=1&z=2')")
+  let button = h::button(attrs: [ds::on("click", ds::delete("/todos/x'\\"))])
+  try same(button.to_str(), "<button data-on:click=\"@delete(&#39;/todos/x%27%5C&#39;)\"></button>")
+  testing::pass()
+}
+
+test fn html_to_str_returns_the_markup() Void!Str {
+  try same(h::text("<b>").to_str(), "&lt;b&gt;")
+  try same(h::raw("<b>").to_str(), "<b>")
+  let built = h::Html{value: "<i>"}
+  try same(built.to_str(), h::raw("<i>").to_str())
+  try same("{h::raw("<b>")}", "<b>")
+  testing::pass()
+}
+
+test fn names_dope_and_datastar_emit_are_valid() Void!Str {
+  let attrs = [
+    ds::on("click__debounce.500ms", "x"),
+    ds::on("input__debounce.200ms", "x"),
+    ds::bind("x"),
+    ds::indicator("sig"),
+    ds::class("done", "$d"),
+    ds::attr("aria-busy", "$b"),
+    ds::signals(["a": 1]),
+    h::aria("label", "x"),
+    h::attr("data-x_y.z:w", "1"),
+    h::attr("xml:lang", "en"),
+    h::flag("required"),
+    h::none(),
+  ]
+  let markup = h::el("my-el2", attrs: attrs).to_str()
+  try testing::assert(strings::HasPrefix(markup, "<my-el2 data-on:click__debounce.500ms=\"x\""), markup)
+  try testing::assert(strings::HasSuffix(markup, " xml:lang=\"en\" required></my-el2>"), markup)
+  try same(h::void_el("Br").to_str(), "<Br>")
+  try same(h::div(attrs: [h::none()]).to_str(), "<div></div>")
+  testing::pass()
+}
+
+private fn panics_with(result: h::Html!Str, want: Str) Void!Str {
+  match result {
+    ok(markup) => testing::fail("expected a panic, rendered {markup.to_str()}"),
+    err(message) => same(message, want),
+  }
+}
+
+private fn attr_panics_with(result: h::Attr!Str, want: Str) Void!Str {
+  match result {
+    ok(attribute) => testing::fail("expected a panic, got attribute {attribute.name}"),
+    err(message) => same(message, want),
+  }
+}
+
+test fn invalid_attribute_names_panic() Void!Str {
+  try attr_panics_with(
+    unsafe {
+      h::attr("onclick=\"x\"", "")
+    },
+    "dope/html: invalid attribute name \"onclick=\\\"x\\\"\"",
+  )
+  try attr_panics_with(
+    unsafe {
+      h::attr("", "v")
+    },
+    "dope/html: invalid attribute name \"\"",
+  )
+  try attr_panics_with(
+    unsafe {
+      h::flag("a b")
+    },
+    "dope/html: invalid attribute name \"a b\"",
+  )
+  try attr_panics_with(
+    unsafe {
+      h::flag("x>")
+    },
+    "dope/html: invalid attribute name \"x>\"",
+  )
+  try attr_panics_with(
+    unsafe {
+      h::aria("a/b", "")
+    },
+    "dope/html: invalid attribute name \"aria-a/b\"",
+  )
+  try attr_panics_with(
+    unsafe {
+      h::attr("a'b", "")
+    },
+    "dope/html: invalid attribute name \"a'b\"",
+  )
+  try attr_panics_with(
+    unsafe {
+      h::attr("a<b", "")
+    },
+    "dope/html: invalid attribute name \"a<b\"",
+  )
+  try attr_panics_with(
+    unsafe {
+      h::attr("a\tb", "")
+    },
+    "dope/html: invalid attribute name \"a\\tb\"",
+  )
+  try attr_panics_with(
+    unsafe {
+      h::attr("a\x00", "")
+    },
+    "dope/html: invalid attribute name \"a\\x00\"",
+  )
+  try attr_panics_with(
+    unsafe {
+      ds::on("click onload", "x")
+    },
+    "dope/html: invalid attribute name \"data-on:click onload\"",
+  )
+  try panics_with(
+    unsafe {
+      h::div(attrs: [h::Attr{name: "x=y"}])
+    },
+    "dope/html: invalid attribute name \"x=y\"",
+  )
+  testing::pass()
+}
+
+test fn invalid_tags_panic() Void!Str {
+  try panics_with(
+    unsafe {
+      h::el("")
+    },
+    "dope/html: invalid tag name \"\"",
+  )
+  try panics_with(
+    unsafe {
+      h::el("1x")
+    },
+    "dope/html: invalid tag name \"1x\"",
+  )
+  try panics_with(
+    unsafe {
+      h::el("-x")
+    },
+    "dope/html: invalid tag name \"-x\"",
+  )
+  try panics_with(
+    unsafe {
+      h::el("script><img")
+    },
+    "dope/html: invalid tag name \"script><img\"",
+  )
+  try panics_with(
+    unsafe {
+      h::void_el("a b")
+    },
+    "dope/html: invalid tag name \"a b\"",
+  )
+  try panics_with(
+    unsafe {
+      h::void_el("x_y")
+    },
+    "dope/html: invalid tag name \"x_y\"",
+  )
   testing::pass()
 }

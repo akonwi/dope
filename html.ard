@@ -1,11 +1,20 @@
 use go:html as gohtml
 use go:strconv
 use go:strings
+use go:unicode
 
 // Rendered, safe HTML. Build it with the constructors in this module:
-// `text` escapes, `raw` trusts its input.
+// `text` escapes, `raw` trusts its input. `value` is the markup; read it with
+// `to_str()`. Building `Html{value: ...}` directly is the same as `raw`.
 struct Html {
   value: Str,
+}
+
+impl Html {
+  // The rendered markup.
+  fn to_str() Str {
+    self.value
+  }
 }
 
 // One HTML attribute. A `none` value renders as a bare boolean attribute.
@@ -44,7 +53,7 @@ fn when(condition: Bool, content: Html) Html {
 fn each(items: [$T], render: fn($T) Html) Html {
   let parts = &mut List::new<Str>()
   for item in items {
-    parts.push(render(item).value)
+    parts.push(render(item).to_str())
   }
   Html{value: strings::Join(parts.*, "")}
 }
@@ -77,7 +86,9 @@ private struct Common {
 // Any element. Every element function takes the same optional arguments:
 // `children`, `text` (escaped, rendered before `children`), `id`, `class`
 // (omitted when empty), `title`, `role`, `style`, `hidden`, `aria_label`,
-// and `attrs` for anything else (`data-*`, Datastar attributes).
+// and `attrs` for anything else (`data-*`, Datastar attributes). `tag` must
+// be an ASCII letter followed by letters, digits and `-`; an invalid tag
+// panics.
 fn el(
   tag: Str,
   children: [Html]?,
@@ -92,7 +103,7 @@ fn el(
   attrs: [Attr]?,
 ) Html {
   element(
-    tag,
+    checked_tag(tag),
     children,
     text,
     Common{
@@ -109,7 +120,8 @@ fn el(
   )
 }
 
-// An element without children or a closing tag, such as `input`.
+// An element without children or a closing tag, such as `input`. `tag` is
+// checked like `el`'s.
 fn void_el(
   tag: Str,
   id: Str?,
@@ -122,7 +134,7 @@ fn void_el(
   attrs: [Attr]?,
 ) Html {
   void_element(
-    tag,
+    checked_tag(tag),
     Common{
       id,
       class,
@@ -219,28 +231,71 @@ fn document(
 private fn join(children: [Html]) Str {
   let parts = &mut List::new<Str>()
   for child in children {
-    parts.push(child.value)
+    parts.push(child.to_str())
   }
   strings::Join(parts.*, "")
 }
 
+// Attributes in order, skipping `none()`. Names are checked again here so an
+// `Attr` built directly can't write markup either.
 private fn render_attrs(attrs: [Attr]) Str {
   let parts = &mut List::new<Str>()
   for attribute in attrs {
     if attribute.name != "" {
+      let name = checked_name(attribute.name)
       match attribute.value {
-        value => parts.push(" {attribute.name}=\"{gohtml::EscapeString(value)}\""),
-        _ => parts.push(" {attribute.name}"),
+        value => parts.push(" {name}=\"{gohtml::EscapeString(value)}\""),
+        _ => parts.push(" {name}"),
       }
     }
   }
   strings::Join(parts.*, "")
 }
 
+// Names. Tags and attribute names come from code, so an invalid one is a bug:
+// it panics, naming the value, on first render.
+
+// `tag` if it is an ASCII letter followed by ASCII letters, digits and `-`;
+// otherwise a panic.
+private fn checked_tag(tag: Str) Str {
+  mut valid = not tag.is_empty()
+  for character, index in tag {
+    let letter = character >= 'a' and character <= 'z' or character >= 'A' and character <= 'Z'
+    let allowed = match index == 0 {
+      true => letter,
+      false => letter or character >= '0' and character <= '9' or character == '-',
+    }
+    if not allowed {
+      valid = false
+      break
+    }
+  }
+  match valid {
+    true => tag,
+    false => panic("dope/html: invalid tag name {strconv::Quote(tag)}"),
+  }
+}
+
+// `name` if it is a valid attribute name: not empty, and without whitespace,
+// control characters, or any of `"`, `'`, `<`, `>`, `/`, `=`. Otherwise a
+// panic.
+private fn checked_name(name: Str) Str {
+  let invalid = name.is_empty() or strings::ContainsAny(name, "\"'<>/=") or strings::ContainsFunc(name, fn(code: Int32) Bool {
+    unicode::IsSpace(code) or unicode::IsControl(code)
+  })
+  match invalid {
+    true => panic("dope/html: invalid attribute name {strconv::Quote(name)}"),
+    false => name,
+  }
+}
+
 // Attributes, for an element's `attrs`.
 
+// An attribute with a value. `name` must be a valid attribute name (not
+// empty, no whitespace, control characters, `"`, `'`, `<`, `>`, `/` or `=`);
+// an invalid one panics.
 fn attr(name: Str, value: Str) Attr {
-  Attr{name: name, value: Maybe::new(value)}
+  Attr{name: checked_name(name), value: Maybe::new(value)}
 }
 
 // An attribute that renders nothing; useful in conditionals.
@@ -258,9 +313,10 @@ fn attr_if(condition: Bool, attribute: Attr) Attr {
   }
 }
 
-// A boolean attribute such as `hidden` or `required`.
+// A boolean attribute such as `hidden` or `required`. `name` is checked
+// like `attr`'s.
 fn flag(name: Str) Attr {
-  Attr{name: name}
+  Attr{name: checked_name(name)}
 }
 
 fn aria(name: Str, value: Str) Attr {

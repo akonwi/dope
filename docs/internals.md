@@ -272,3 +272,4 @@ Lasting decisions are recorded in [docs/adrs](adrs/):
 - [0011: Scaffold Apps with `dope new`](adrs/0011-scaffold-apps-with-dope-new.md)
 - [0012: Make `dope::listen` Production-Ready by Default](adrs/0012-make-dope-listen-production-ready-by-default.md)
 - [0013: Layer CSRF Guards on Dram's Secure Defaults](adrs/0013-layer-csrf-guards-on-drams-secure-defaults.md)
+- [0014: Validate HTML Names and Encode Datastar Action URLs](adrs/0014-validate-html-names-and-encode-datastar-action-urls.md)

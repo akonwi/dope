@@ -98,6 +98,7 @@ bun $DOPE/examples/todos/e2e/browser.mjs    # app behavior, both frontends
 bun $DOPE/examples/todos/e2e/live.mjs       # live updates across Datastar tabs and the SPA
 bun $DOPE/examples/todos/e2e/decoding.mjs   # argument checking and error messages
 bun $DOPE/examples/todos/e2e/types.mjs      # generic structs and dependency types
+bun $DOPE/examples/todos/e2e/escaping.mjs   # hostile action URLs stay inert (needs `ard` on PATH)
 bun $DOPE/examples/todos/e2e/dev.mjs        # the dope dev loop
 ```
 
