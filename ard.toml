@@ -2,4 +2,4 @@ name = "dope"
 ard = ">= 0.49.0"
 
 [dependencies]
-dram = { git = "https://github.com/akonwi/dram.git", commit = "cd739d5" }
+dram = { git = "https://github.com/akonwi/dram.git", commit = "1fa5320" }

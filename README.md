@@ -50,8 +50,8 @@ fn main() {
 
 - `dope::listen(app, port: Int?)` listens on `$PORT` when set (`dope dev`
   and `dope export` set it), otherwise on `port`, and on `$HOST` (default
-  `0.0.0.0`). It logs requests, gzips text, and shuts down gracefully on
-  SIGTERM; see [Running in production](#running-in-production). With no
+  `0.0.0.0`). It logs requests, gzips text, sends security headers, and
+  shuts down gracefully on SIGTERM; see [Running in production](#running-in-production). With no
   port, or when the server can't start, it panics.
 - `dope::mount_static(app, files, not_found: Handler?)` serves the embed for
   every unmatched GET/HEAD; `/` and directories resolve to `index.html`. An
@@ -393,11 +393,154 @@ preflight, which dope doesn't grant (if your app adds CORS, allow only
 origins you trust). The generated client sends
 `application/json`; other callers (curl, tests) must too.
 
+## Authentication
+
+dope has no auth module. Sign-in is app code on Dram's cookie and redirect
+helpers (`request.cookie`, `response.set_cookie`, `clear_cookie`,
+`redirect`; see Dram's README). A cookie session in one file:
+
+```ard
+// auth.ard
+use ard/unsafe
+use dram
+use dram/context
+use go:crypto/rand
+use go:net/url
+use go:sync
+
+struct User {
+  id: Int,
+  name: Str,
+}
+
+/// Server-side sessions, token -> user. Copies share one store.
+struct Sessions {
+  state: &mut SessionState,
+}
+
+struct SessionState {
+  lock: sync::Mutex,
+  users: [Str: User],
+}
+
+fn Sessions::new() Sessions {
+  Sessions{state: &mut SessionState{lock: sync::Mutex{}, users: [:]}}
+}
+
+impl Sessions {
+  fn start(user: User) Str {
+    let token = rand::Text()  // 128 random bits
+    let state = self.state
+    state.lock.Lock()
+    defer state.lock.Unlock()
+    state.users.set(token, user)
+    token
+  }
+
+  fn lookup(token: Str) User? { /* same, users.get(token) */ }
+  fn end(token: Str) { /* same, users.delete(token) */ }
+}
+
+private struct UserKey {
+  marker: Int,
+}
+
+/// The signed-in user, for handlers and RPC procedures.
+fn current_user(request: dram::Request) User? {
+  match context::value(request.context, UserKey{marker: 0}) {
+    boxed => unsafe::cast<User>(boxed),
+    _ => Maybe::new(),
+  }
+}
+
+/// Global middleware: resolve the cookie; without a user, protected pages
+/// redirect to /login and RPC calls and streams get 401.
+fn middleware(sessions: Sessions) dram::Middleware {
+  fn(request: dram::Request, response: &mut dram::Response, next: dram::Next) {
+    match request.cookie("session").and_then(fn(token) { sessions.lookup(token) }) {
+      user => next.run(request.with_context(context::with_value(request.context, UserKey{marker: 0}, user)), response),
+      _ => {
+        if request.path == "/login" or request.path.starts_with("/_dope/") {
+          next.run(request, response)
+        } else if request.path.starts_with("/_rpc/") or request.headers.get("Datastar-Request").is_some() {
+          response.json(401, ["error": "sign in first"])
+        } else {
+          response.redirect("/login?next={url::QueryEscape(request.path)}")
+        }
+      },
+    }
+  }
+}
+
+fn register(app: &mut dram::App, sessions: Sessions) {
+  app.post("/login", fn(request: dram::Request, response: &mut dram::Response) {
+    let form = url::ParseQuery(Str::from(request.body)).or([:])
+    match check_password(form) {  // yours: bcrypt/argon2, compared in constant time
+      user => {
+        response.set_cookie("session", sessions.start(user), max_age: 86_400, secure: true)
+        let next = form.get("next").or([]).at(0).and_then(dram::local_path)
+        response.redirect(next.or("/"))  // 303 See Other
+      },
+      _ => response.text(401, "wrong name or password"),
+    }
+  })
+  app.post("/logout", fn(request: dram::Request, response: &mut dram::Response) {
+    match request.cookie("session") {
+      token => sessions.end(token),
+      _ => (),
+    }
+    response.clear_cookie("session")
+    response.redirect("/login")
+  })
+}
+```
+
+```ard
+// main.ard
+let sessions = auth::Sessions::new()
+app.use(auth::middleware(sessions))
+auth::register(app, sessions)
+
+// rpc/me.ard: `request` is injected by the generated handler, not sent
+fn whoami(request: dram::Request) Str {
+  match auth::current_user(request) {
+    user => user.name,
+    _ => "nobody",
+  }
+}
+```
+
+- **Cookies.** `set_cookie` defaults to `HttpOnly`, `SameSite=Lax` and
+  `Path=/`. Pass `secure: true` when the app is served over HTTPS (any
+  production deploy, TLS at a proxy included). Chrome and Firefox keep
+  `Secure` cookies on `http://localhost`, but Safari and plain-http LAN
+  addresses (`dope dev --host`) drop them, so make it configurable if you
+  test that way. Cookie values must be printable ASCII without spaces,
+  `"`, `,`, `;` or `\`, which `rand::Text()` tokens are.
+- **Redirects.** `redirect` defaults to 303, so a reload after signing in
+  doesn't re-post the form. It refuses off-site targets unless passed
+  `external: true`. Filter a `next` parameter through `dram::local_path` so
+  `/login?next=//evil.example` falls back to `/` instead of failing.
+- **CSRF.** `SameSite=Lax` keeps the cookie off cross-site POSTs, but it is
+  a backstop, not the guard: sibling subdomains count as same-site. RPC
+  POSTs require `application/json` and Datastar routes use
+  `ds::require_datastar` (see above), so procedures and actions stay
+  protected. The plain-form `/login` and `/logout` above are not; a forged
+  form could at worst sign a user out, or into another account. Watch
+  procedures are GETs and must not change state.
+- **Security headers.** `listen` registers its headers last, inside your
+  middleware, so responses your middleware completes without calling `next`
+  (the redirect and 401 above) don't get them. To cover those too, pass
+  `security_headers: false` to `listen` and register
+  `dram::security_headers()` before the auth middleware.
+- Sessions here live in memory, so they end on restart and aren't shared
+  between instances. Keep them in your database for either.
+
 ## Running in production
 
 `dope build` produces one binary; run it with `PORT` (and optionally `HOST`)
 set. `dope::listen` takes optional named arguments for what follows:
-`host:`, `log:`, `compress:`, `shutdown_timeout_ms:`.
+`host:`, `log:`, `compress:`, `shutdown_timeout_ms:`, `security_headers:`.
 
 - **Address.** `$HOST`, else `host:`, else `0.0.0.0`, so the app is reachable
   in a container. Set `HOST=127.0.0.1` behind a local reverse proxy. `dope
@@ -429,6 +572,24 @@ set. `dope::listen` takes optional named arguments for what follows:
   compressed. Compressed embedded files are cached. Off with
   `compress: false` or `DOPE_COMPRESS=off` (e.g. when a proxy compresses),
   and always off under `dope dev` and `dope export`.
+- **Security headers.** `listen` adds Dram's `dram::security_headers()` to
+  every response, in `dope dev` too: `X-Content-Type-Options: nosniff`,
+  `X-Frame-Options: SAMEORIGIN` and `Content-Security-Policy: frame-ancestors
+  'self'` (no framing by other sites), and `Referrer-Policy:
+  strict-origin-when-cross-origin`. A header your handler sets is never
+  replaced, so a page can send its own CSP. There is no HSTS or other CSP by
+  default. For your own policy, pass `security_headers: false` and register
+  it yourself:
+
+  ```ard
+  app.use(dram::security_headers(csp: "default-src 'self'", hsts_max_age: 31_536_000))
+  dope::listen(app, 3000, security_headers: false)
+  ```
+
+  Without `false`, dope's default runs inside your middleware and decides
+  first, so your global policy would be ignored. A policy on a route group
+  (`group.use(...)`) wins either way. `dope export` writes plain files, so a
+  static host sets its own headers.
 - **Caching.** `mount_static` files, `/_dope/rpc.js` and `serve_file` get a
   content-hash `ETag` and `Cache-Control: no-cache`, so browsers revalidate
   with a cheap 304 and see a deploy at once. Dram answers the 304s, matching

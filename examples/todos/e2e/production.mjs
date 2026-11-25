@@ -123,6 +123,14 @@ check("server-rendered page is gzipped", html.headers["content-encoding"] === "g
 const small = await request("/_dope/health", { headers: { "Accept-Encoding": "gzip" } });
 check("small replies are not gzipped", !small.headers["content-encoding"]);
 
+// Security headers on by default, on pages, assets, 304s and 404s.
+const secured = (res) => res.headers["x-content-type-options"] === "nosniff" && res.headers["x-frame-options"] === "SAMEORIGIN" &&
+  res.headers["content-security-policy"] === "frame-ancestors 'self'" && res.headers["referrer-policy"] === "strict-origin-when-cross-origin" &&
+  !res.headers["strict-transport-security"];
+check("security headers on pages", secured(html), JSON.stringify(html.headers));
+check("security headers on assets and 304s", secured(plain) && secured(revalidated));
+check("security headers on 404s", secured(missing));
+
 // Event stream: never compressed, ends cleanly on SIGTERM.
 const stream = await new Promise((resolve, reject) => {
   const req = http.get(R + "/todos/live", { headers: { "Accept-Encoding": "gzip" } }, (res) => {
@@ -135,6 +143,7 @@ const stream = await new Promise((resolve, reject) => {
   req.on("error", reject);
 });
 check("live stream is an uncompressed event stream", stream.res.headers["content-type"] === "text/event-stream" && !stream.res.headers["content-encoding"]);
+check("security headers on event streams", secured(stream.res));
 for (let i = 0; i < 40 && !stream.data.includes("datastar-patch-elements"); i++) await sleep(50);
 check("live stream delivers events", stream.data.includes("datastar-patch-elements"));
 

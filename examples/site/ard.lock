@@ -3,19 +3,19 @@
   "root": "root",
   "packages": [
     {
-      "id": "git:1e87c43dc8d1202a:cd739d58c51a1c20bdc3a1237df817085d5baf13",
+      "id": "git:1e87c43dc8d1202a:1fa532006c4c2b4703208ec83e3cc7a9c93be856",
       "name": "dram",
       "git": "https://github.com/akonwi/dram.git",
-      "commit": "cd739d58c51a1c20bdc3a1237df817085d5baf13",
-      "requested": "cd739d5",
-      "integrity": "sha256:5f2fe932ea7ad7b5a778135b58bc6a4f436c3833090056cac54d9f173240c705"
+      "commit": "1fa532006c4c2b4703208ec83e3cc7a9c93be856",
+      "requested": "1fa5320",
+      "integrity": "sha256:4f8a48544986efbb73f0547c7c5c99d928ce608e5948c478a0b4faa72909be64"
     },
     {
       "id": "root",
       "name": "site",
       "path": ".",
       "dependencies": {
-        "dram": "git:1e87c43dc8d1202a:cd739d58c51a1c20bdc3a1237df817085d5baf13"
+        "dram": "git:1e87c43dc8d1202a:1fa532006c4c2b4703208ec83e3cc7a9c93be856"
       }
     }
   ]
