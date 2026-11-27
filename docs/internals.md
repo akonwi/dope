@@ -222,8 +222,13 @@ found with regular expressions, not a parser: `href`, `src`, and `srcset` in
 HTML, `url()` and `@import` in CSS, and relative static and dynamic imports
 in JavaScript. Pages are flagged as needing the server when their HTML
 contains a Datastar action (`@get(`, `@post(`, ...) or references
-`/_dope/rpc.js` or `/_rpc/`. The 404 page is found by requesting a path no
-app defines. Under export, `dope::listen` logs nothing by default and
+`/_dope/rpc.js` or `/_rpc/`. The HTTP client follows redirects within the
+app and stops at one to another host, which is reported. A page's links
+resolve against the URL that answered; a redirect that only toggles a
+trailing slash writes the page under that URL, so `/x` and `/x/` give one
+file. HTML at a path with a non-HTML extension is written as
+`<path>/index.html`. The 404 page is found by requesting a path no app
+defines. Under export, `dope::listen` logs nothing by default and
 compression is off.
 
 ## Versions

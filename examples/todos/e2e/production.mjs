@@ -131,6 +131,15 @@ check("security headers on pages", secured(html), JSON.stringify(html.headers));
 check("security headers on assets and 304s", secured(plain) && secured(revalidated));
 check("security headers on 404s", secured(missing));
 
+// Dram redirects the other trailing-slash form of a route with a 308 that
+// keeps the method and the query.
+const slashed = await request("/search/?query=milk");
+check("/search/?query=milk -> 308 /search?query=milk", slashed.status === 308 && slashed.headers.location === "/search?query=milk" && secured(slashed),
+  `${slashed.status} ${slashed.headers.location}`);
+const slashedRpc = await request("/_rpc/todos.list/", { method: "POST", headers: { "Sec-Fetch-Site": "same-origin" } });
+check("POST /_rpc/todos.list/ -> 308 /_rpc/todos.list", slashedRpc.status === 308 && slashedRpc.headers.location === "/_rpc/todos.list",
+  `${slashedRpc.status} ${slashedRpc.headers.location}`);
+
 // Cross-origin protection (Dram, on by default) runs before dope's own guards.
 const crossOrigin = (res) => res.status === 403 && res.body.toString() === "Forbidden: cross-origin request";
 const forgedRpc = await request("/_rpc/todos.add", { method: "POST", headers: { "Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example", "Content-Type": "application/json" } });

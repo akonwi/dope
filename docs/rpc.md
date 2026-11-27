@@ -77,7 +77,9 @@ private fn find(id: Int) Note? {
 ```
 
 - The route is `POST /_rpc/<module>.<function>`, where `<module>` is the
-  file's name. Files ending in `_test.ard` are skipped.
+  file's name. Files ending in `_test.ard` are skipped. Dram redirects
+  `POST /_rpc/notes.add/` to it with a 308
+  ([trailing slashes](production.md#trailing-slashes)).
 - Private functions, methods, tests, and `main` are not procedures. Keep
   helpers `private` or in another module: every public function in `rpc/` can
   be called over HTTP.

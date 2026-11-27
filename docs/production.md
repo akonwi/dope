@@ -10,6 +10,7 @@ Datastar inside. Run it with `PORT` set; `dope::listen` handles the rest.
 - [Panics](#panics)
 - [Compression](#compression)
 - [Static files and caching](#static-files-and-caching)
+- [Trailing slashes](#trailing-slashes)
 - [Health checks](#health-checks)
 - [Timeouts](#timeouts)
 - [Security](#security)
@@ -161,6 +162,40 @@ app.get("/app.js", fn(request: dram::Request, response: &mut dram::Response) {
 ```
 
 `asset.version()` is the content hash, for cache-busting URLs.
+
+## Trailing slashes
+
+Dram matches paths exactly, trailing slash included, and redirects the other
+form of a route to the registered one with a 308 Permanent Redirect. The 308
+keeps the method, body, and query. With a route at `/posts/`, `/posts?page=2`
+redirects to `/posts/?page=2`. With a route at `/search`, `/search/`
+redirects to `/search`. Register one form of each path and let Dram redirect
+the other. Pages that [export](static-export.md#trailing-slashes) to
+`x/index.html` read best as `/x/`.
+
+- A path registered in both forms is served in both, without a redirect.
+- A path with routes only for other methods still gets its 405. `HEAD` uses
+  the `GET` route, as usual.
+- `/` never redirects.
+- The redirect comes before `mount_static`. If `/x` is a route, `/x/`
+  redirects to `/x` even when `public/x/index.html` exists, and the
+  `not_found:` page isn't rendered for it.
+- RPC procedures are routes too: `POST /_rpc/notes.add/` gets a 308 to
+  `/_rpc/notes.add`, not a 404.
+- Browsers cache 308s. If you change a route's form during `dope dev`, from
+  `/x` to `/x/` for example, the browser may keep following the old redirect,
+  even into a loop, until you clear its cache for the site.
+
+Turn the redirects off on the app to match paths exactly. The other form then
+gets a 404, or a file from `mount_static`:
+
+```ard
+let app = &mut dram::App::new()
+app.redirect_trailing_slash(enabled: false)
+```
+
+See
+[Dram ADR 0009](https://github.com/akonwi/dram/blob/main/docs/adrs/0009-redirect-trailing-slashes.md).
 
 ## Health checks
 

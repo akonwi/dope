@@ -15,15 +15,19 @@ let SITE_URL = "https://example.com"
 fn register(app: &mut dram::App) {
   ds::mount(app)
 
+  // Pages that export to a folder's index.html are registered with a
+  // trailing slash, as static hosts serve them. Dram redirects /about to
+  // /about/ with a 308.
+
   app.get("/", fn(request: dram::Request, response: &mut dram::Response) {
     dope::page(response, home(content::posts()))
   })
 
-  app.get("/about", fn(request: dram::Request, response: &mut dram::Response) {
+  app.get("/about/", fn(request: dram::Request, response: &mut dram::Response) {
     dope::page(response, layout("About", [], [markdown::render(content::about())]))
   })
 
-  app.get("/posts/:slug", fn(request: dram::Request, response: &mut dram::Response) {
+  app.get("/posts/:slug/", fn(request: dram::Request, response: &mut dram::Response) {
     match content::find(request.param("slug").or("")) {
       post => dope::page(response, post_page(post)),
       _ => {
@@ -33,7 +37,7 @@ fn register(app: &mut dram::App) {
     }
   })
 
-  app.get("/tags/:tag", fn(request: dram::Request, response: &mut dram::Response) {
+  app.get("/tags/:tag/", fn(request: dram::Request, response: &mut dram::Response) {
     let tag = request.param("tag").or("")
     dope::page(
       response,
@@ -50,6 +54,8 @@ fn register(app: &mut dram::App) {
   })
 }
 
+// The export writes this page once, as 404.html, and hosts serve it for every
+// missing URL, so it doesn't mention the request path.
 fn not_found(request: dram::Request, response: &mut dram::Response) {
   dope::page(
     response,
@@ -58,7 +64,7 @@ fn not_found(request: dram::Request, response: &mut dram::Response) {
       [],
       [
         h::h1(text: "Not found"),
-        h::p(text: "Nothing lives at {request.path}. ", children: [h::a(href: "/", text: "Go home")]),
+        h::p(text: "There is nothing at this address. ", children: [h::a(href: "/", text: "Go home")]),
       ],
     ),
   )
@@ -90,7 +96,7 @@ fn layout(title: Str, head: [h::Html], body: [h::Html]) h::Html {
                 href: "/",
                 children: [h::img(src: "/favicon.svg", alt: ""), h::text(SITE_TITLE)],
               ),
-              h::a(href: "/about", text: "About"),
+              h::a(href: "/about/", text: "About"),
               h::a(href: "/feed.xml", text: "RSS"),
             ],
           ),
@@ -139,7 +145,7 @@ fn post_list(posts: [content::Post], filterable: Bool) h::Html {
         h::li(
           attrs: [h::attr_if(filterable, filter)],
           children: [
-            h::h2(children: [h::a(href: "/posts/{post.slug}", text: post.title)]),
+            h::h2(children: [h::a(href: "/posts/{post.slug}/", text: post.title)]),
             h::p(class: "summary", text: post.summary),
             post_meta(post),
           ],
@@ -159,7 +165,7 @@ fn post_meta(post: content::Post) h::Html {
         class: "tags",
         children: [
           h::each(post.tags, fn(tag: Str) h::Html {
-            h::a(href: "/tags/{tag}", text: "#{tag}")
+            h::a(href: "/tags/{tag}/", text: "#{tag}")
           }),
         ],
       ),
@@ -197,7 +203,7 @@ private fn rss_date(date: Str) Str {
 fn feed(posts: [content::Post]) Str {
   let items = &mut List::new<Str>()
   for post in posts {
-    let link = "{SITE_URL}/posts/{post.slug}"
+    let link = "{SITE_URL}/posts/{post.slug}/"
     items.push(
       "<item><title>{gohtml::EscapeString(post.title)}</title><link>{link}</link><guid>{link}</guid><pubDate>{rss_date(post.date)}</pubDate><description>{gohtml::EscapeString(post.summary)}</description></item>",
     )

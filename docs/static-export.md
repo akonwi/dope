@@ -6,6 +6,7 @@ time, written as an ordinary dope app.
 
 - [Exporting](#exporting)
 - [Routes and links](#routes-and-links)
+- [Trailing slashes](#trailing-slashes)
 - [What works on a static host](#what-works-on-a-static-host)
 - [Not-found pages](#not-found-pages)
 - [Markdown](#markdown)
@@ -24,12 +25,19 @@ response is written where a static host serves it:
 
 ```text
 /                 -> index.html
+/posts/hello/     -> posts/hello/index.html
 /posts/hello      -> posts/hello/index.html   (HTML without an extension)
+/tags/node.js     -> tags/node.js/index.html  (HTML with another extension)
 /posts/           -> posts/index.html
 /feed.xml         -> feed.xml
 /style.css        -> style.css
 (HTML 404 page)   -> 404.html
 ```
+
+HTML at a path whose extension isn't `.html` or `.htm`, such as a tag page
+`/tags/node.js`, is written as a folder, because a host would serve a file
+`node.js` as JavaScript. The export lists those paths. Hosts redirect
+`/tags/node.js` to `/tags/node.js/`, so link to that form.
 
 The output directory is deleted and recreated, so point `--out` only at a
 directory the export owns. The command prints the number of pages and files
@@ -56,8 +64,26 @@ page links to. There is no list of routes to maintain.
 - A page nothing links to in those forms, or one reached only by a form or
   script, needs `--route PATH`.
 - Query strings are ignored: `/search?q=x` is fetched as `/search`.
+- A page reached through a redirect is crawled at the URL it was redirected
+  to, so its relative links resolve as in a browser. Redirects to another
+  host aren't followed; the export lists them.
 - Any crawled path that doesn't answer 200 is a broken link. The export
   lists each one, with the page that links to it, and fails.
+
+## Trailing slashes
+
+Static hosts serve `posts/hello/index.html` at `/posts/hello/` and redirect
+`/posts/hello` to it. Register such pages with the trailing slash, as
+`/posts/:slug/`, and link to that form. The app then serves the same URLs as
+the host: Dram redirects `/posts/hello` to `/posts/hello/` with a 308 that
+keeps the query (see [production](production.md#trailing-slashes)). A route
+without the slash still exports, but relative links on the page resolve
+differently on the host, under `/posts/hello/`.
+
+When a crawled link redirects only by a trailing slash, the export writes the
+page once, under the form the app registered, so `/x` and `/x/` give one
+`x/index.html`. Any other redirect within the app, such as `/old` to `/new`,
+is written at both paths, so `/old` still works on the host.
 
 ## What works on a static host
 
@@ -93,7 +119,7 @@ fn not_found(request: dram::Request, response: &mut dram::Response) {
 dope::mount_static(app, public, not_found: pages::not_found)
 
 // a route
-app.get("/posts/:slug", fn(request: dram::Request, response: &mut dram::Response) {
+app.get("/posts/:slug/", fn(request: dram::Request, response: &mut dram::Response) {
   match content::find(request.param("slug").or("")) {
     post => dope::page(response, post_page(post)),
     _ => {
@@ -105,7 +131,10 @@ app.get("/posts/:slug", fn(request: dram::Request, response: &mut dram::Response
 ```
 
 When the app answers unknown paths with an HTML 404, the export writes it to
-`404.html`, which most static hosts serve for missing paths.
+`404.html`, which most static hosts serve for missing paths. The export
+renders that page once, for a made-up path, and the host serves the same file
+for every missing URL. Don't show `request.path` on it: the page would name
+the made-up path, not the one the visitor asked for.
 
 ## Markdown
 
