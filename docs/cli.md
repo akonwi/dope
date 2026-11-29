@@ -25,7 +25,8 @@ with a `name`, and the app's entry point is `main.ard`.
 
 ## Install
 
-The CLI is built from source with Go 1.27 or newer. Build it from the release
+The CLI is built from source with Go (the version in
+[cmd/dope/go.mod](../cmd/dope/go.mod) or newer). Build it from the release
 you want: the CLI and the dope library share one version.
 
 ```sh
@@ -151,8 +152,11 @@ when a signature can't cross the wire. See [RPC](rpc.md).
 
 ```sh
 $ dope version
-dope 0.2.0 (needs Ard >= 0.49.1)
+dope <version> (needs Ard >= <minimum>)
 ```
+
+Prints the CLI's version and the oldest Ard it accepts, from dope's
+`ard.toml`.
 
 ## Environment variables
 
@@ -172,7 +176,7 @@ dope 0.2.0 (needs Ard >= 0.49.1)
   refuse an app whose dope library, direct or transitive, has another
   version.
 - **Ard.** dope declares the oldest Ard it supports in its `ard.toml`
-  (`ard = ">= 0.49.1"`). `new`, `build`, `dev`, and `export` refuse an older
+  (`ard = ">= ..."`), and `dope version` prints it. `new`, `build`, `dev`, and `export` refuse an older
   `ard`; newer versions are fine. The CLI also links a pinned version of the
   Ard compiler to read the app's types.
 - **Dram.** Each dope release pins a Dram commit. Apps must use that same

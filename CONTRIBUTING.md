@@ -28,8 +28,8 @@ docs/                  guides, internals, and ADRs
 
 ## Building the CLI
 
-You need Ard (the minimum in [ard.toml](ard.toml)), Go 1.27 or newer, and
-Git. From the repository root:
+You need Ard (the minimum in [ard.toml](ard.toml)), Go (the minimum in
+[cmd/dope/go.mod](cmd/dope/go.mod)), and Git. From the repository root:
 
 ```sh
 (cd cmd/dope && go build -o ../../bin/dope .)

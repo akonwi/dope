@@ -12,9 +12,11 @@ that doesn't need a server can be exported to plain static files.
 
 ## Install
 
-You need [Ard](https://ard.run) 0.49.1 or newer, Go 1.27 or newer to build
-the CLI, and Git. dope and Dram are fetched from GitHub, so Git needs access
-to `github.com/akonwi/dope` and `github.com/akonwi/dram`.
+You need [Ard](https://ard.run) (at least the version in dope's
+[ard.toml](ard.toml); `dope version` prints it), Go (the version in
+[cmd/dope/go.mod](cmd/dope/go.mod) or newer) to build the CLI, and Git. dope
+and Dram are fetched from GitHub, so Git needs access to
+`github.com/akonwi/dope` and `github.com/akonwi/dram`.
 
 Build the `dope` CLI from the release you want to use. The CLI and the dope
 library are released together and must be the same version:
