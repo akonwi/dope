@@ -22,11 +22,11 @@ The library and the CLI share one version: `current` in `version.ard`, readable 
 
 ### A minimum Ard version
 
-The library's `ard.toml` declares the oldest Ard it supports (`ard = ">= 0.49.0"`). `build`, `dev`, `export`, and `new` run `ard version` on the installed `ard` (or `$DOPE_ARD`) and refuse an older one. Newer versions are allowed. A development build of Ard (`dev`) is accepted, as Ard's own check does.
+The library's `ard.toml` declares the oldest Ard it supports (`ard = ">= 0.49.0"` when this was decided). `build`, `dev`, `export`, and `new` run `ard version` on the installed `ard` (or `$DOPE_ARD`) and refuse an older one. Newer versions are allowed. A development build of Ard (`dev`) is accepted, as Ard's own check does.
 
 ### A pinned compiler
 
-The CLI requires a released compiler module in `cmd/dope/go.mod` (`github.com/akonwi/ard/compiler v0.49.0`), with no `replace`.
+The CLI requires a released compiler module in `cmd/dope/go.mod` (`github.com/akonwi/ard/compiler v0.49.0` when this was decided), with no `replace`.
 
 `dope version` prints the dope version and the Ard requirement.
 

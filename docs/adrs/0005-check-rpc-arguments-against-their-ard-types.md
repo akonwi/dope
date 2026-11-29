@@ -14,7 +14,7 @@ RPC arguments arrive as JSON from code dope doesn't control: the generated clien
 - Field names matched case-insensitively (`"Title"` filled `title`).
 - Errors were reported in Go terms, not in terms of the procedure's Ard types.
 
-`encoding/json` can't be made strict from the outside. Ard's `Maybe.UnmarshalJSON` decodes its payload with a fresh `json.Unmarshal`, so `Decoder.DisallowUnknownFields` stops applying at every `T?`, and every top-level argument is a `T?` in the generated struct. `encoding/json/v2` was still behind `GOEXPERIMENT=jsonv2`.
+`encoding/json` can't be made strict from the outside. Ard's `Maybe.UnmarshalJSON` decodes its payload with a fresh `json.Unmarshal`, so `Decoder.DisallowUnknownFields` stops applying at every `T?`, and every top-level argument is a `T?` in the generated struct. `encoding/json/v2` was still behind `GOEXPERIMENT=jsonv2`. (Amended: since Ard 0.49.1, `Maybe` decodes with the caller's decoder, so `DisallowUnknownFields` does reach inside `T?`. The other problems above remain, and unknown input is dropped rather than rejected, so the decision stands.)
 
 The first strict design rejected unknown arguments and fields too. The user changed that: unknown input is dropped, so a client and server can change an API gradually.
 
@@ -33,7 +33,7 @@ Every procedure gets an argument struct, including procedures without parameters
 
 ## Alternatives Considered
 
-- **`encoding/json` with `DisallowUnknownFields`.** Doesn't reach inside `T?` values, and doesn't fix zero-filling or enum ranges.
+- **`encoding/json` with `DisallowUnknownFields`.** Doesn't reach inside `T?` values (before Ard 0.49.1), and doesn't fix zero-filling or enum ranges.
 - **`encoding/json/v2`.** Not available without an experiment flag.
 - **Rejecting unknown arguments and fields.** The first design; replaced by dropping them for gradual API changes.
 

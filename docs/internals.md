@@ -131,17 +131,20 @@ to `onError`.
 Arguments are checked against their Ard types before they are decoded
 ([ADR 0005](adrs/0005-check-rpc-arguments-against-their-ard-types.md)).
 
-`encoding/json` alone can't decode RPC input strictly:
+`encoding/json` alone can't decode RPC input the way dope needs:
 
-- Ard's `Maybe.UnmarshalJSON` decodes its payload with a fresh
-  `json.Unmarshal`, so `Decoder.DisallowUnknownFields` stops at every `T?`,
-  which includes every top-level argument. `encoding/json/v2` was behind
-  `GOEXPERIMENT=jsonv2`.
 - It zero-fills missing and `null` fields.
 - It accepts any integer for an enum, which Ard's exhaustive `match` then
   misreads.
 - It keeps the last of duplicate keys, matches field names
   case-insensitively, and reports errors in Go terms.
+- `Decoder.DisallowUnknownFields` rejects unknown fields. dope drops them
+  instead, so a client and server can change an API gradually. Without the
+  option, unknown fields are ignored, but a key that differs from a field
+  only in case is not unknown to it.
+  (Since Ard 0.49.1 the decoder's options also apply inside `T?`, which
+  includes every top-level argument. Before, Ard's `Maybe` decoded its
+  payload with a fresh `json.Unmarshal` and the option stopped there.)
 
 So `dope gen` describes each procedure's parameters as an `rpcargs.Schema`:
 primitive kinds, lists, maps, `maybe`, and references into a table of named

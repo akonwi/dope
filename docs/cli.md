@@ -151,7 +151,7 @@ when a signature can't cross the wire. See [RPC](rpc.md).
 
 ```sh
 $ dope version
-dope 0.2.0 (needs Ard >= 0.49.0)
+dope 0.2.0 (needs Ard >= 0.49.1)
 ```
 
 ## Environment variables
@@ -172,7 +172,7 @@ dope 0.2.0 (needs Ard >= 0.49.0)
   refuse an app whose dope library, direct or transitive, has another
   version.
 - **Ard.** dope declares the oldest Ard it supports in its `ard.toml`
-  (`ard = ">= 0.49.0"`). `new`, `build`, `dev`, and `export` refuse an older
+  (`ard = ">= 0.49.1"`). `new`, `build`, `dev`, and `export` refuse an older
   `ard`; newer versions are fine. The CLI also links a pinned version of the
   Ard compiler to read the app's types.
 - **Dram.** Each dope release pins a Dram commit. Apps must use that same

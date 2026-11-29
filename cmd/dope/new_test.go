@@ -140,10 +140,10 @@ func TestRenderTemplate(t *testing.T) {
 }
 
 func TestAppManifest(t *testing.T) {
-	if got, want := appManifest("blog", ">= 0.49.0", ""), "name = \"blog\"\nard = \">= 0.49.0\"\n\n[dependencies]\n"; got != want {
+	if got, want := appManifest("blog", ">= 0.49.1", ""), "name = \"blog\"\nard = \">= 0.49.1\"\n\n[dependencies]\n"; got != want {
 		t.Errorf("got %q", got)
 	}
-	if got := appManifest("blog", ">= 0.49.0", "../dope"); !strings.HasSuffix(got, "[dependencies]\ndope = { path = \"../dope\" }\n") {
+	if got := appManifest("blog", ">= 0.49.1", "../dope"); !strings.HasSuffix(got, "[dependencies]\ndope = { path = \"../dope\" }\n") {
 		t.Errorf("local: got %q", got)
 	}
 }
@@ -151,13 +151,13 @@ func TestAppManifest(t *testing.T) {
 func TestTidyManifest(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "ard.toml")
-	in := "name = \"x\"\nard = \">= 0.49.0\"\n\n[dependencies]\n\ndope = { path = \"../dope\" }\n\ndram = { git = \"g\", commit = \"c\" }"
+	in := "name = \"x\"\nard = \">= 0.49.1\"\n\n[dependencies]\n\ndope = { path = \"../dope\" }\n\ndram = { git = \"g\", commit = \"c\" }"
 	writeFiles(t, dir, map[string]string{"ard.toml": in})
 	if err := tidyManifest(file); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(file)
-	want := "name = \"x\"\nard = \">= 0.49.0\"\n\n[dependencies]\ndope = { path = \"../dope\" }\ndram = { git = \"g\", commit = \"c\" }\n"
+	want := "name = \"x\"\nard = \">= 0.49.1\"\n\n[dependencies]\ndope = { path = \"../dope\" }\ndram = { git = \"g\", commit = \"c\" }\n"
 	if string(got) != want {
 		t.Errorf("got %q", got)
 	}
@@ -168,7 +168,7 @@ func TestTidyManifest(t *testing.T) {
 func TestScaffoldCleansUpOnFailure(t *testing.T) {
 	bin := t.TempDir()
 	fake := filepath.Join(bin, "ard")
-	script := "#!/bin/sh\nif [ \"$1\" = version ]; then echo 0.49.0; exit 0; fi\necho \"no network\" >&2\nexit 1\n"
+	script := "#!/bin/sh\nif [ \"$1\" = version ]; then echo 0.49.1; exit 0; fi\necho \"no network\" >&2\nexit 1\n"
 	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestScaffoldCleansUpOnFailure(t *testing.T) {
 func TestScaffoldRefuses(t *testing.T) {
 	bin := t.TempDir()
 	fake := filepath.Join(bin, "ard")
-	script := "#!/bin/sh\nif [ \"$1\" = version ]; then echo 0.49.0; exit 0; fi\nexit 1\n"
+	script := "#!/bin/sh\nif [ \"$1\" = version ]; then echo 0.49.1; exit 0; fi\nexit 1\n"
 	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

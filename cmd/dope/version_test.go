@@ -43,20 +43,20 @@ func TestEmbeddedVersionMatchesLibrary(t *testing.T) {
 	if v, err := parseDopeVersion(src); err != nil || v != dopeVersion {
 		t.Fatalf("version.ard = %q, %v; CLI = %q", v, err, dopeVersion)
 	}
-	if got := ardConstraint.String(); got != ">= 0.49.0" {
+	if got := ardConstraint.String(); got != ">= 0.49.1" {
 		t.Fatalf("ard constraint = %q", got)
 	}
 }
 
 func TestCheckArdVersion(t *testing.T) {
-	for _, v := range []string{"v0.49.0", "0.49.0", "v0.49.0-rc1", "v0.49.7", "v0.50.0", "v1.0.0", "dev"} {
+	for _, v := range []string{"v0.49.1", "0.49.1", "v0.49.1-rc1", "v0.49.7", "v0.50.0", "v1.0.0", "dev"} {
 		if err := checkArdVersion(v, "ard"); err != nil {
 			t.Errorf("%s: %v", v, err)
 		}
 	}
-	for _, v := range []string{"v0.48.1", "v0.48.99", "v0.9.0"} {
+	for _, v := range []string{"v0.49.0", "v0.48.1", "v0.48.99", "v0.9.0"} {
 		err := checkArdVersion(v, "/bin/ard")
-		want := "dope " + dopeVersion + " needs Ard >= 0.49.0, but /bin/ard is " + v
+		want := "dope " + dopeVersion + " needs Ard >= 0.49.1, but /bin/ard is " + v
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v; want %q", v, err, want)
 		}
@@ -78,12 +78,12 @@ func fakeArd(t *testing.T, version string) string {
 }
 
 func TestCheckArdRunsBinary(t *testing.T) {
-	if err := checkArd(fakeArd(t, "v0.49.0")); err != nil {
+	if err := checkArd(fakeArd(t, "v0.49.1")); err != nil {
 		t.Fatal(err)
 	}
 	old := fakeArd(t, "v0.48.1")
 	err := checkArd(old)
-	if err == nil || !strings.Contains(err.Error(), "needs Ard >= 0.49.0, but "+old+" is v0.48.1") {
+	if err == nil || !strings.Contains(err.Error(), "needs Ard >= 0.49.1, but "+old+" is v0.48.1") {
 		t.Fatalf("got %v", err)
 	}
 	err = checkArd(filepath.Join(t.TempDir(), "missing-ard"))
@@ -103,7 +103,7 @@ func TestRunRefusesOldArd(t *testing.T) {
 		{"dev", app, "--port", "0"},
 	} {
 		err := run(cmd)
-		if err == nil || !strings.Contains(err.Error(), "needs Ard >= 0.49.0, but "+old+" is v0.48.1") {
+		if err == nil || !strings.Contains(err.Error(), "needs Ard >= 0.49.1, but "+old+" is v0.48.1") {
 			t.Errorf("%s: got %v", cmd[0], err)
 		}
 	}
@@ -112,7 +112,7 @@ func TestRunRefusesOldArd(t *testing.T) {
 	}
 
 	// A new enough Ard is used.
-	current := fakeArd(t, "v0.49.0")
+	current := fakeArd(t, "v0.49.1")
 	t.Setenv("DOPE_ARD", current)
 	if err := run([]string{"build", app, "--out", filepath.Join(t.TempDir(), "bin")}); err != nil {
 		t.Fatal(err)
@@ -139,7 +139,7 @@ func writeFiles(t *testing.T, root string, files map[string]string) {
 // newDope writes a minimal dope library; an empty version omits version.ard.
 func newDope(t *testing.T, root, version string) {
 	files := map[string]string{
-		"ard.toml": "name = \"dope\"\nard = \">= 0.49.0\"\n",
+		"ard.toml": "name = \"dope\"\nard = \">= 0.49.1\"\n",
 		"dope.ard": "fn hello() Str { \"hi\" }\n",
 	}
 	if version != "" {
@@ -153,7 +153,7 @@ func newApp(t *testing.T, version string) string {
 	root := t.TempDir()
 	newDope(t, filepath.Join(root, "dope"), version)
 	writeFiles(t, root, map[string]string{
-		"app/ard.toml": "name = \"app\"\nard = \">= 0.49.0\"\n\n[dependencies]\ndope = { path = \"../dope\" }\n",
+		"app/ard.toml": "name = \"app\"\nard = \">= 0.49.1\"\n\n[dependencies]\ndope = { path = \"../dope\" }\n",
 		"app/main.ard": "use dope\n\nfn main() { let _ = dope::hello() }\n",
 	})
 	return filepath.Join(root, "app")
@@ -191,9 +191,9 @@ func TestCheckDopeTransitive(t *testing.T) {
 	root := t.TempDir()
 	newDope(t, filepath.Join(root, "dope"), "9.8.7")
 	writeFiles(t, root, map[string]string{
-		"lib/ard.toml": "name = \"lib\"\nard = \">= 0.49.0\"\n\n[dependencies]\ndope = { path = \"../dope\" }\n",
+		"lib/ard.toml": "name = \"lib\"\nard = \">= 0.49.1\"\n\n[dependencies]\ndope = { path = \"../dope\" }\n",
 		"lib/lib.ard":  "use dope\n\nfn hello() Str { dope::hello() }\n",
-		"app/ard.toml": "name = \"app\"\nard = \">= 0.49.0\"\n\n[dependencies]\nlib = { path = \"../lib\" }\n",
+		"app/ard.toml": "name = \"app\"\nard = \">= 0.49.1\"\n\n[dependencies]\nlib = { path = \"../lib\" }\n",
 		"app/main.ard": "use lib\n\nfn main() { let _ = lib::hello() }\n",
 	})
 	err := checkDope(filepath.Join(root, "app"))

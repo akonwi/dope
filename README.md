@@ -12,7 +12,7 @@ that doesn't need a server can be exported to plain static files.
 
 ## Install
 
-You need [Ard](https://ard.run) 0.49.0 or newer, Go 1.27 or newer to build
+You need [Ard](https://ard.run) 0.49.1 or newer, Go 1.27 or newer to build
 the CLI, and Git. dope and Dram are fetched from GitHub, so Git needs access
 to `github.com/akonwi/dope` and `github.com/akonwi/dram`.
 
