@@ -14,9 +14,8 @@ that doesn't need a server can be exported to plain static files.
 
 You need [Ard](https://ard.run) (at least the version in dope's
 [ard.toml](ard.toml); `dope version` prints it), Go (the version in
-[cmd/dope/go.mod](cmd/dope/go.mod) or newer) to build the CLI, and Git. dope
-and Dram are fetched from GitHub, so Git needs access to
-`github.com/akonwi/dope` and `github.com/akonwi/dram`.
+[cmd/dope/go.mod](cmd/dope/go.mod) or newer) to build the CLI, and Git. Ard
+fetches dope and Dram from GitHub.
 
 Build the `dope` CLI from the release you want to use. The CLI and the dope
 library are released together and must be the same version:
