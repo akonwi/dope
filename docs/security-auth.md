@@ -1,6 +1,7 @@
 # Security and authentication
 
 - [Defaults from Dram](#defaults-from-dram)
+- [Cross-origin clients (CORS)](#cross-origin-clients-cors)
 - [RPC procedures](#rpc-procedures)
 - [Datastar actions](#datastar-actions)
 - [Subscriptions and GET routes](#subscriptions-and-get-routes)
@@ -42,6 +43,55 @@ See [Dram's README](https://github.com/akonwi/dram#readme) and
 [Dram ADR 0008](https://github.com/akonwi/dram/blob/main/docs/adrs/0008-secure-responses-and-requests-by-default.md)
 for every option.
 
+## Cross-origin clients (CORS)
+
+Browsers don't let a page on another origin call your procedures or read
+your subscriptions, for example a frontend on `https://app.example.com` and
+the dope app on `https://api.example.com`, unless the app allows that origin
+with CORS. CORS is off by default. Allow origins on the app before
+`dope::listen`; `listen` has no option for it:
+
+```ard
+app.cors(origins: ["https://app.example.com"], credentials: true)
+dope::listen(app, 3000)
+```
+
+The browser code then points the generated client at the app and sends
+cookies with `configure` (see [calling from another origin](rpc.md#calling-from-another-origin)).
+
+- **Every procedure.** A grant with `credentials: true` lets those origins
+  call every procedure and read every subscription as the signed-in user.
+  Without credentials they can read every subscription, but their calls get
+  403 (next item). List only origins you trust, and check the user in
+  procedures as for same-origin calls. CORS decides which pages may read
+  responses; it doesn't authenticate anyone.
+- **Cross-origin request protection.** Origins allowed with
+  `credentials: true` are also trusted by Dram's cross-origin check, so
+  their POSTs pass; they can already send credentialed requests, so this
+  grants nothing more. Origins allowed without credentials are not trusted:
+  a trusted origin's plain `<form>` POST would carry the user's cookies
+  without a preflight. Their procedure calls (POSTs) get 403 unless the
+  origin is also in `cross_origin_protection(trusted_origins:)`; their
+  subscriptions (GETs) work. `"*"` is never trusted.
+- **Cookies.** Cookies cross sites only with
+  `same_site: dram::SameSite::none, secure: true`. Different ports of one host,
+  such as `http://localhost:5173` and `http://localhost:3000`, are the same
+  site, so the default `Lax` works in development. Browsers that block
+  third-party cookies may still withhold cross-site cookies; serving both
+  from subdomains of one site avoids that.
+- **Rejections.** `app.cross_origin_denied(handler)` replaces the plain-text
+  `403 Forbidden: cross-origin request`, for example with JSON for the client:
+
+  ```ard
+  app.cross_origin_denied(fn(request: dram::Request, response: &mut dram::Response) {
+    response.json(403, ["error": "cross-origin request"])
+  })
+  ```
+
+See [Dram's CORS section](https://github.com/akonwi/dram#cors) and
+[Dram ADR 0010](https://github.com/akonwi/dram/blob/main/docs/adrs/0010-add-cors.md)
+for every option.
+
 ## RPC procedures
 
 Generated POST procedures accept only `Content-Type: application/json` and
@@ -49,10 +99,7 @@ answer anything else with 415, before decoding. This is a second guard
 against cross-site request forgery, behind Dram's: a cross-site `<form>` can
 post a JSON-shaped body only as `text/plain`, form-urlencoded, or multipart,
 and a cross-origin `fetch` with a JSON content type needs a CORS preflight,
-which dope doesn't grant.
-
-If your app adds CORS, allow only origins you trust: a CORS grant lets those
-origins call your procedures.
+which only [origins the app allows](#cross-origin-clients-cors) pass.
 
 ## Datastar actions
 

@@ -214,5 +214,5 @@ keepalive every 15 seconds, so live pages stay connected indefinitely.
 ## Security
 
 Security headers and cross-origin request protection are on by default, and
-can be configured on the app before `listen`. See
-[security](security-auth.md).
+CORS is off. All three are configured on the app before `listen`, which has
+no options for them. See [security](security-auth.md).

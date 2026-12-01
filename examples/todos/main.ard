@@ -2,6 +2,7 @@ use ard/embed
 
 use dope
 use dram
+use go:os
 use todos/gen/rpc
 use todos/pages
 
@@ -9,6 +10,12 @@ let public = embed::fs(["public"])
 
 fn main() {
   let app = &mut dram::App::new()
+  // Off unless set: lets one other origin call the procedures with cookies,
+  // for e2e/cors.mjs.
+  let cors_origin = os::Getenv("TODOS_CORS_ORIGIN")
+  if cors_origin != "" {
+    app.cors(origins: [cors_origin], credentials: true)
+  }
   pages::register(app)
   rpc::register(app)
   dope::mount_static(app, public)

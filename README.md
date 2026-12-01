@@ -91,7 +91,9 @@ fn main() {
   directly from Ard. See [docs/static-export.md](docs/static-export.md).
 - **Security.** Dram's security headers and cross-origin protection are on
   by default. Generated RPC routes add their own CSRF guard, and
-  `ds::require_datastar` adds one to Datastar routes. The guide includes a
+  `ds::require_datastar` adds one to Datastar routes. A frontend on another
+  origin is allowed with Dram's `app.cors(...)` and
+  `configure({ baseUrl, credentials })` in the client. The guide includes a
   cookie-session sign-in example. See
   [docs/security-auth.md](docs/security-auth.md).
 - **Production.** `dope::listen` reads `$PORT` and `$HOST`, logs requests,

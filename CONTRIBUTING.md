@@ -113,6 +113,13 @@ The production test starts a built binary itself and needs no Playwright:
 DOPE_BIN=/tmp/todos DOPE_PORT=8184 bun examples/todos/e2e/production.mjs
 ```
 
+The CORS test starts the binary too, with `TODOS_CORS_ORIGIN` set, and
+serves two pages on other origins at the next two ports. It uses Playwright:
+
+```sh
+(cd /path/with/playwright && DOPE_BIN=/tmp/todos DOPE_PORT=8185 bun $DOPE/examples/todos/e2e/cors.mjs)
+```
+
 The site test passes against both the binary and the exported files:
 
 ```sh

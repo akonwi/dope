@@ -134,6 +134,10 @@ stop();
 - A watch must not change state. Subscriptions are plain GETs, without the
   JSON content-type guard that POST procedures have, so any page can open
   one.
+- A page on another origin can read a subscription only if the app allows
+  that origin with `app.cors(...)`. With `configure({ baseUrl, credentials:
+  "include" })`, the client opens the `EventSource` with `withCredentials`, so
+  it sends cookies; see [calling from another origin](rpc.md#calling-from-another-origin).
 
 ## Connections and shutdown
 

@@ -6,6 +6,7 @@ same functions directly, as ordinary Ard functions.
 
 - [Procedures](#procedures)
 - [Calling from the browser](#calling-from-the-browser)
+- [Calling from another origin](#calling-from-another-origin)
 - [Calling from Ard](#calling-from-ard)
 - [Injected parameters](#injected-parameters)
 - [Types on the wire](#types-on-the-wire)
@@ -124,12 +125,48 @@ const total = await notes.count();
   parameters take none.
 - Each call takes optional `{ signal, headers }` as a second argument: an
   `AbortSignal` to cancel it, and extra request headers.
-- `configure({ baseUrl, fetch })` changes where procedures are served
-  (default `/_rpc`) or the `fetch` used, for tests or another origin.
+- `configure({ baseUrl, fetch, credentials })` changes where procedures are
+  served (default `/_rpc`), the `fetch` used, for tests, or whether calls
+  send cookies (see [calling from another origin](#calling-from-another-origin)).
 - A call throws `RpcError` when it fails outside the procedure's own result:
   rejected arguments (400), a wrong content type (415), a server error (500),
   or a network failure (`status` 0). `error.status` is the HTTP status and
   `error.path`, for 400s, locates the bad argument.
+
+## Calling from another origin
+
+A frontend served from another origin, such as a Vite dev server or
+`https://app.example.com` in front of `https://api.example.com`, needs CORS
+on the dope app and the client pointed at it. On the server, before
+`dope::listen` (which has no CORS option of its own):
+
+```ard
+app.cors(origins: ["https://app.example.com"], credentials: true)
+```
+
+In the browser, once before the first call:
+
+```js
+import { configure, notes } from "https://api.example.com/_dope/rpc.js";
+
+configure({ baseUrl: "https://api.example.com/_rpc", credentials: "include" });
+const total = await notes.count();
+```
+
+The client module can be imported from the app, as here, since the CORS
+grant covers it too, or copied from `gen/client/rpc.js` into the frontend's
+own build. `baseUrl` is needed either way.
+
+- `credentials` is passed to every `fetch` the client makes, including a
+  custom `fetch`. `"include"` sends cookies to the other origin, and opens
+  [subscriptions](live.md#typed-subscriptions) with
+  `withCredentials`. Unset, the browser default (`"same-origin"`) applies.
+- Every call is a JSON POST, so the browser sends a preflight first. Dram
+  answers it (204, or 403 for an origin it doesn't allow) before routing and
+  middleware, so routes need no `OPTIONS` handlers.
+- A call the browser blocks throws `RpcError` with status 0.
+- Cookies, which origins Dram's cross-origin check trusts, and what a grant
+  exposes are covered in [security](security-auth.md#cross-origin-clients-cors).
 
 ## Calling from Ard
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. Amended by [0016](./0016-call-rpc-across-origins-with-drams-cors.md), which allows CORS through Dram.
 
 ## Context
 

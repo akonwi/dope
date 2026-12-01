@@ -95,8 +95,19 @@ export interface WatchOptions {
 /** Stops a subscription. */
 export type Unsubscribe = () => void;
 
-/** Where procedures are served. Defaults to "/_rpc". */
-export declare function configure(options: { baseUrl?: string; fetch?: typeof fetch }): void;
+/** Changes the client's settings for every call and subscription. Options not given keep their current values. */
+export declare function configure(options: {
+  /** Where procedures are served. Defaults to "/_rpc". Another origin's, e.g. "https://api.example.com/_rpc", needs CORS on that server. */
+  baseUrl?: string;
+  /** The fetch calls use. Defaults to the global fetch. */
+  fetch?: typeof fetch;
+  /**
+   * Whether calls send cookies, passed to fetch. Unset, the browser default ("same-origin") applies.
+   * "include" also sends them to another origin, and opens subscriptions with withCredentials.
+   * Otherwise subscriptions send cookies to their own origin only (EventSource can't omit them).
+   */
+  credentials?: RequestCredentials;
+}): void;
 
 `
 
@@ -115,6 +126,12 @@ export function configure(options) {
   settings = { ...settings, ...options };
 }
 
+// Fetch options every request shares. credentials is left out unless set,
+// so the browser default applies and a custom fetch's own default holds.
+function shared() {
+  return settings.credentials === undefined ? {} : { credentials: settings.credentials };
+}
+
 async function call(route, args, options = {}) {
   let response;
   try {
@@ -123,6 +140,7 @@ async function call(route, args, options = {}) {
       headers: { "content-type": "application/json", ...options.headers },
       body: JSON.stringify(args ?? {}),
       signal: options.signal,
+      ...shared(),
     });
   } catch (error) {
     throw new RpcError(String(error), 0);
@@ -145,7 +163,7 @@ async function call(route, args, options = {}) {
 // opens instead is closed at once, as is the probe when controller aborts.
 async function refusal(url, controller) {
   try {
-    const response = await settings.fetch(url, { signal: controller.signal });
+    const response = await settings.fetch(url, { signal: controller.signal, ...shared() });
     if (!response.ok) {
       const text = await response.text();
       try {
@@ -167,7 +185,7 @@ async function refusal(url, controller) {
 // server re-sends the current value on every (re)connect.
 function watch(route, args, onValue, options = {}) {
   const url = settings.baseUrl + "/" + route + "?args=" + encodeURIComponent(JSON.stringify(args ?? {}));
-  const source = new EventSource(url);
+  const source = new EventSource(url, { withCredentials: settings.credentials === "include" });
   source.addEventListener("value", (event) => onValue(JSON.parse(event.data)));
   source.addEventListener("failure", (event) => options.onError?.(new RpcError(event.data, 500)));
   let stopped = false;

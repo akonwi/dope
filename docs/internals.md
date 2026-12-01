@@ -126,6 +126,12 @@ expose a refused response's status or body, so when a subscription closes for
 good the client repeats the request with `fetch` to report the server's 400
 to `onError`.
 
+`configure({ credentials })` is added to the init of every `fetch`, the
+refusal probe's too, and only when set, so a custom `fetch` keeps its own
+default otherwise. `EventSource` has no `credentials`, only
+`withCredentials`, which the client sets for `"include"`
+([ADR 0016](adrs/0016-call-rpc-across-origins-with-drams-cors.md)).
+
 ## Argument checking
 
 Arguments are checked against their Ard types before they are decoded
@@ -294,3 +300,4 @@ Lasting decisions are recorded in [docs/adrs](adrs/):
 - [0013: Layer CSRF Guards on Dram's Secure Defaults](adrs/0013-layer-csrf-guards-on-drams-secure-defaults.md)
 - [0014: Validate HTML Names and Encode Datastar Action URLs](adrs/0014-validate-html-names-and-encode-datastar-action-urls.md)
 - [0015: Leave Markdown to Apps](adrs/0015-leave-markdown-to-apps.md)
+- [0016: Call RPC Across Origins with Dram's CORS](adrs/0016-call-rpc-across-origins-with-drams-cors.md)
