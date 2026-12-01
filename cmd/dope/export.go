@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -26,6 +27,7 @@ import (
 //	/about       -> about/index.html   (HTML without an extension)
 //	/a/node.js   -> a/node.js/index.html (HTML with a non-HTML extension)
 //	/style.css   -> style.css
+//	/tags/C%23   -> tags/C#/index.html (paths are decoded only to name files)
 //
 // A page reached through a redirect that only adds or removes a trailing
 // slash is written once, under the path it was redirected to.
@@ -63,20 +65,28 @@ func export(a *app, outDir string, routes []string) error {
 	c := newCrawler(base, outDir)
 	c.enqueue("/", "")
 	for _, route := range routes {
-		c.enqueue(routePath(route), "")
-	}
-	publicDir := filepath.Join(a.Dir, "public")
-	filepath.WalkDir(publicDir, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && !strings.HasPrefix(d.Name(), ".") {
-			rel, _ := filepath.Rel(publicDir, p)
-			c.enqueue("/"+filepath.ToSlash(rel), "")
+		p, err := routePath(route)
+		if err != nil {
+			return err
 		}
-		return nil
-	})
+		c.enqueue(p, "")
+	}
+	c.enqueuePublic(filepath.Join(a.Dir, "public"))
 	if err := c.crawl(); err != nil {
 		return err
 	}
 	return c.report(os.Stdout)
+}
+
+// enqueuePublic queues the URL of every file under dir, except dot files.
+func (c *crawler) enqueuePublic(dir string) {
+	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && !strings.HasPrefix(d.Name(), ".") {
+			rel, _ := filepath.Rel(dir, p)
+			c.enqueue(escapePath("/"+filepath.ToSlash(rel)), "")
+		}
+		return nil
+	})
 }
 
 // crawl fetches every queued path, and the paths linked from them, then
@@ -93,13 +103,26 @@ func (c *crawler) crawl() error {
 	return nil
 }
 
-// report prints the summary and notes, and fails when links are broken.
+// report prints the summary and notes, and fails when links are broken,
+// URLs collide, or a URL can't be written as a file.
 func (c *crawler) report(w io.Writer) error {
 	fmt.Fprintf(w, "dope export: %d pages, %d files -> %s\n", c.pages, c.files, c.out)
 	if len(c.broken) > 0 {
 		fmt.Fprintln(w, "\nbroken links:")
 		for _, b := range c.broken {
 			fmt.Fprintln(w, "  "+b)
+		}
+	}
+	if len(c.collisions) > 0 {
+		fmt.Fprintln(w, "\nURLs written to the same file with different content:")
+		for _, d := range c.collisions {
+			fmt.Fprintln(w, "  "+d)
+		}
+	}
+	if len(c.unwritable) > 0 {
+		fmt.Fprintln(w, "\nURLs a static host can't serve (%2F, an escaped slash, inside a segment):")
+		for _, u := range c.unwritable {
+			fmt.Fprintln(w, "  "+u)
 		}
 	}
 	if len(c.folders) > 0 {
@@ -122,32 +145,55 @@ func (c *crawler) report(w io.Writer) error {
 			fmt.Fprintln(w, "  "+d)
 		}
 	}
+	var failures []string
 	if len(c.broken) > 0 {
-		return fmt.Errorf("%d broken links", len(c.broken))
+		failures = append(failures, fmt.Sprintf("%d broken links", len(c.broken)))
+	}
+	if len(c.collisions) > 0 {
+		failures = append(failures, fmt.Sprintf("%d colliding URLs", len(c.collisions)))
+	}
+	if len(c.unwritable) > 0 {
+		failures = append(failures, fmt.Sprintf("%d URLs with %%2F", len(c.unwritable)))
+	}
+	if len(failures) > 0 {
+		return errors.New(strings.Join(failures, ", "))
 	}
 	return nil
 }
 
+// crawlItem is a path to fetch, in the canonical escaped form of
+// canonicalPath, and the page that links to it.
 type crawlItem struct{ path, from string }
 
+// writtenFile is the URL first written to a file, and its content's hash.
+type writtenFile struct {
+	url string
+	sum [sha256.Size]byte
+}
+
+// Paths are kept escaped, as canonicalPath returns them, from the link to the
+// request, so /tags/C%23 is fetched as itself and not as /tags/C with a
+// fragment. They are decoded only to name the output file.
 type crawler struct {
-	base    string
-	out     string
-	client  *http.Client
-	seen    map[string]bool
-	done    map[string]bool // paths answered, including both forms of a slash redirect
-	written map[string]bool
-	queue   []crawlItem
-	pages   int
-	files   int
-	broken  []string
-	dynamic []string
-	folders []string // HTML at a path with an extension: "/a.b -> a.b/index.html"
-	offsite []string // redirects to another host: "/x -> https://..."
+	base       string
+	out        string
+	client     *http.Client
+	seen       map[string]bool
+	done       map[string]bool // paths answered, including both forms of a slash redirect
+	written    map[string]writtenFile
+	queue      []crawlItem
+	pages      int
+	files      int
+	broken     []string
+	dynamic    []string
+	folders    []string // HTML at a path with an extension: "/a.b -> a.b/index.html"
+	offsite    []string // redirects to another host: "/x -> https://..."
+	collisions []string // "/x and /x/ -> x/index.html"
+	unwritable []string // paths with %2F inside a segment
 }
 
 func newCrawler(base, out string) *crawler {
-	c := &crawler{base: base, out: out, seen: map[string]bool{}, done: map[string]bool{}, written: map[string]bool{}}
+	c := &crawler{base: base, out: out, seen: map[string]bool{}, done: map[string]bool{}, written: map[string]writtenFile{}}
 	origin, _ := url.Parse(base)
 	c.client = &http.Client{
 		Timeout: 30 * time.Second,
@@ -217,7 +263,10 @@ func (c *crawler) fetch(item crawlItem) error {
 	// is written there once. Other redirects (/old -> /new) are written at
 	// the requested path, as a host without the app would need, and the
 	// final path is crawled too.
-	final := resp.Request.URL.Path
+	final, err := canonicalPath(resp.Request.URL.EscapedPath())
+	if err != nil {
+		final = item.path // not reached: the client parsed the URL
+	}
 	page := item.path
 	if final != item.path {
 		if slashToggle(item.path, final) {
@@ -237,7 +286,9 @@ func (c *crawler) fetch(item crawlItem) error {
 		return err
 	}
 	if !fresh {
-		return nil // another URL for a file already written, e.g. /x/ and /x/index.html
+		// Another URL for a file already written with the same content, such
+		// as /x/ and /x/index.html, or a URL that wasn't written.
+		return nil
 	}
 	if isHTML {
 		c.pages++
@@ -293,11 +344,21 @@ func (c *crawler) fetch(item crawlItem) error {
 var jsImport = regexp.MustCompile(`(?m)(?:^|[;\s])(?:import|export)\s[^'"]*?from\s*['"](\.{0,2}/[^'"]+)['"]|import\(\s*['"](\.{0,2}/[^'"]+)['"]\s*\)`)
 
 // routePath is a --route without its query or fragment, which the crawler
-// ignores as it does for links.
-func routePath(route string) string {
-	route, _, _ = strings.Cut(route, "#")
-	route, _, _ = strings.Cut(route, "?")
-	return route
+// ignores as it does for links, in canonical form. Like a link, a route is a
+// URL: /tags/C%23/ is the tag "C#".
+func routePath(route string) (string, error) {
+	p, _, _ := strings.Cut(route, "#")
+	p, _, _ = strings.Cut(p, "?")
+	if p == "" {
+		p = "/" // the host alone, as before
+	} else if !strings.HasPrefix(p, "/") {
+		return "", fmt.Errorf("--route %s: not a path starting with /", route)
+	}
+	p, err := canonicalPath(p)
+	if err != nil {
+		return "", fmt.Errorf("--route %s: %w", route, err)
+	}
+	return p, nil
 }
 
 // slashToggle reports whether a and b differ only by a trailing slash.
@@ -315,37 +376,136 @@ func (c *crawler) follow(link, from string) {
 	if err != nil || ref.Scheme != "" || ref.Host != "" {
 		return // mailto:, data:, javascript:, and other origins
 	}
-	resolved := (&url.URL{Path: from}).ResolveReference(ref)
-	if resolved.Path == "" {
+	// from is canonical, so it is its own escaped form. It isn't parsed: a
+	// path starting with // would parse as a host.
+	decoded, err := url.PathUnescape(from)
+	if err != nil {
 		return
 	}
-	c.enqueue(resolved.Path, from)
+	base := &url.URL{Path: decoded, RawPath: from}
+	// ResolveReference works on the escaped paths, so %2F and %23 stay
+	// escaped.
+	resolved := base.ResolveReference(ref).EscapedPath()
+	if resolved == "" {
+		return
+	}
+	p, err := canonicalPath(resolved)
+	if err != nil {
+		return
+	}
+	c.enqueue(p, from)
 }
 
-// write stores a response at the file a static host would serve for p. It
-// reports false when that file was already written.
+// canonicalPath returns one escaped form for every spelling of a URL path:
+// each segment decoded and escaped again by escapeSegment, after removing
+// dot segments, including escaped ones such as %2E%2E, as browsers do. So
+// /caf%C3%A9, /caf%c3%a9, and /café are one page, while /a%2Fb, /a%3Fb, and
+// /a%23b keep their escapes. It fails on a malformed escape.
+func canonicalPath(p string) (string, error) {
+	segments := strings.Split(p, "/")
+	out := make([]string, 0, len(segments))
+	root := 0 // segments ".." can't remove
+	if strings.HasPrefix(p, "/") {
+		root = 1
+	}
+	for i, segment := range segments {
+		decoded, err := url.PathUnescape(segment)
+		if err != nil {
+			return "", err
+		}
+		last := i == len(segments)-1
+		switch decoded {
+		case ".":
+		case "..":
+			if len(out) > root {
+				out = out[:len(out)-1]
+			}
+		default:
+			out = append(out, escapeSegment(decoded))
+			continue
+		}
+		if last {
+			out = append(out, "") // /a/. and /a/b/.. are /a/
+		}
+	}
+	return strings.Join(out, "/"), nil
+}
+
+// escapePath escapes a decoded path whose slashes all separate segments, such
+// as a file under public/.
+func escapePath(p string) string {
+	segments := strings.Split(p, "/")
+	for i, segment := range segments {
+		segments[i] = escapeSegment(segment)
+	}
+	return strings.Join(segments, "/")
+}
+
+// escapeSegment percent-encodes, in upper case, every byte of a decoded path
+// segment that RFC 3986 doesn't allow as is in one: '/', '?', '#', '%',
+// spaces, and non-ASCII among them.
+func escapeSegment(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if 'a' <= ch && ch <= 'z' || 'A' <= ch && ch <= 'Z' || '0' <= ch && ch <= '9' ||
+			strings.IndexByte("-._~!$&'()*+,;=:@", ch) >= 0 {
+			b.WriteByte(ch)
+		} else {
+			fmt.Fprintf(&b, "%%%02X", ch)
+		}
+	}
+	return b.String()
+}
+
+// write stores a response for the escaped path p at the file a static host
+// would serve for it, which a host finds by decoding the URL. It reports false
+// when it wrote nothing: when another URL already wrote that file, which is
+// an alias if the content is the same and a collision if not, or when p has an
+// escaped slash, which no file name can hold (nor, on Windows, a backslash).
 func (c *crawler) write(p string, isHTML bool, body []byte) (bool, error) {
-	file := p
+	segments := strings.Split(p, "/")
+	for i, segment := range segments {
+		decoded, err := url.PathUnescape(segment)
+		if err != nil {
+			return false, fmt.Errorf("%s: %w", p, err) // not reached: p is canonical
+		}
+		if strings.ContainsRune(decoded, '/') || strings.ContainsRune(decoded, filepath.Separator) {
+			c.unwritable = append(c.unwritable, p)
+			return false, nil
+		}
+		segments[i] = decoded
+	}
+	decoded := strings.Join(segments, "/")
+	file := decoded
 	folder := false
 	switch {
-	case strings.HasSuffix(p, "/"):
-		file = p + "index.html"
-	case isHTML && path.Ext(p) == "":
-		file = p + "/index.html"
-	case isHTML && !isHTMLExt(path.Ext(p)):
+	case strings.HasSuffix(decoded, "/"):
+		file = decoded + "index.html"
+	case isHTML && path.Ext(decoded) == "":
+		file = decoded + "/index.html"
+	case isHTML && !isHTMLExt(path.Ext(decoded)):
 		// /tags/node.js: a host would serve the file "node.js" with a
 		// JavaScript type, but serves a folder's index.html as HTML and
 		// redirects /tags/node.js to /tags/node.js/.
-		file = p + "/index.html"
+		file = decoded + "/index.html"
 		folder = true
 	}
-	target := filepath.Join(c.out, filepath.FromSlash(path.Clean("/"+file)))
-	if c.written[target] {
+	file = strings.TrimPrefix(path.Clean("/"+file), "/")
+	target := filepath.Join(c.out, filepath.FromSlash(file))
+	if rel, err := filepath.Rel(c.out, target); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false, fmt.Errorf("%s: would be written outside %s", p, c.out)
+	}
+	sum := sha256.Sum256(body)
+	if first, ok := c.written[target]; ok {
+		if first.sum != sum {
+			c.collisions = append(c.collisions, fmt.Sprintf("%s and %s -> %s", first.url, p, file))
+		}
 		return false, nil
 	}
-	c.written[target] = true
+	c.written[target] = writtenFile{p, sum}
 	if folder {
-		c.folders = append(c.folders, p+" -> "+strings.TrimPrefix(file, "/"))
+		c.folders = append(c.folders, p+" -> "+file)
 	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return false, err

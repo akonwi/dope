@@ -130,7 +130,8 @@ dope export --out site --route /drafts/preview --route /hidden
 ```
 
 Builds and runs the app, crawls it, and writes static files into `--out`
-(default `dist`), which is deleted first. Fails on broken links and lists
+(default `dist`), which is deleted first. Fails on broken links, on two URLs
+with different content for one file, and on URLs with `%2F`, and lists
 pages that need the server, HTML written as a folder because its path has
 another extension, and redirects to other hosts. See
 [static export](static-export.md).

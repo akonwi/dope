@@ -28,6 +28,7 @@ response is written where a static host serves it:
 /posts/hello/     -> posts/hello/index.html
 /posts/hello      -> posts/hello/index.html   (HTML without an extension)
 /tags/node.js     -> tags/node.js/index.html  (HTML with another extension)
+/tags/C%23/       -> tags/C#/index.html       (escapes decoded in the file name)
 /posts/           -> posts/index.html
 /feed.xml         -> feed.xml
 /style.css        -> style.css
@@ -38,6 +39,13 @@ HTML at a path whose extension isn't `.html` or `.htm`, such as a tag page
 `/tags/node.js`, is written as a folder, because a host would serve a file
 `node.js` as JavaScript. The export lists those paths. Hosts redirect
 `/tags/node.js` to `/tags/node.js/`, so link to that form.
+
+URLs are requested from the app exactly as escaped, so `/tags/C%23/` reaches
+the tag `C#` and `/search/a%3Fb` the path `/search/a?b`. Only the file name is
+decoded, as a static host decodes the URL to find it: `tags/C#/index.html`.
+Spellings of one path, such as `/café/`, `/caf%C3%A9/`, and `/caf%c3%a9/`, are
+one page. A URL with an escaped slash inside a segment, such as `/files/a%2Fb`,
+fails the export, since no file name can hold a `/`.
 
 The output directory is deleted and recreated, so point `--out` only at a
 directory the export owns. The command prints the number of pages and files
@@ -62,13 +70,18 @@ A parameterized route such as `/posts/:slug` is exported for every slug some
 page links to. There is no list of routes to maintain.
 
 - A page nothing links to in those forms, or one reached only by a form or
-  script, needs `--route PATH`.
+  script, needs `--route PATH`. Like a link, `PATH` is a URL: `--route
+  /tags/C%23/`.
 - Query strings are ignored: `/search?q=x` is fetched as `/search`.
 - A page reached through a redirect is crawled at the URL it was redirected
   to, so its relative links resolve as in a browser. Redirects to another
   host aren't followed; the export lists them.
 - Any crawled path that doesn't answer 200 is a broken link. The export
   lists each one, with the page that links to it, and fails.
+- Two URLs that are written to the same file, such as `/x/` and
+  `/x/index.html`, are fine when the app answers both with the same content.
+  When the content differs, such as separate routes for `/x` and `/x/`, or
+  `/a.b` and `/a.b/`, the export lists both URLs and the file, and fails.
 
 ## Trailing slashes
 
@@ -82,7 +95,8 @@ differently on the host, under `/posts/hello/`.
 
 When a crawled link redirects only by a trailing slash, the export writes the
 page once, under the form the app registered, so `/x` and `/x/` give one
-`x/index.html`. Any other redirect within the app, such as `/old` to `/new`,
+`x/index.html`. Routes for both `/x` and `/x/` that render different pages
+can't both be exported, and fail the export. Any other redirect within the app, such as `/old` to `/new`,
 is written at both paths, so `/old` still works on the host.
 
 ## What works on a static host
