@@ -180,8 +180,15 @@ func run(args []string) error {
 
 // generate writes the RPC layer when the app has rpc modules. It returns the
 // number of procedures.
+//
+// When the app has a frontend in web/, the client is also written to
+// web/src/gen/, and web/dist/ gets a placeholder until it is bundled.
 func generate(a *app, diag io.Writer) (int, error) {
+	fe := findFrontend(a.Dir)
 	if len(a.RPCModules) == 0 {
+		if fe != nil {
+			return 0, fe.prepare(nil)
+		}
 		return 0, nil
 	}
 	l, err := loadRPC(a, diag)
@@ -210,6 +217,11 @@ func generate(a *app, diag io.Writer) (int, error) {
 			return 0, err
 		}
 	}
+	if fe != nil {
+		if err := fe.prepare(map[string]string{"rpc.js": js, "rpc.d.ts": dts}); err != nil {
+			return 0, err
+		}
+	}
 	return len(m.Procs), nil
 }
 
@@ -222,8 +234,15 @@ func writeIfChanged(path, content string) error {
 	return os.WriteFile(path, []byte(content), 0o644)
 }
 
-// build generates the RPC layer and compiles main.ard into one binary.
+// build generates the RPC layer, bundles the frontend in web/ if there is
+// one, and compiles main.ard into one binary.
 func build(a *app, out string, extra []string, diag io.Writer) error {
+	return compile(a, out, extra, diag, true)
+}
+
+// compile is build, bundling web/ only when asked: under dope dev the
+// bundler's dev server serves it instead.
+func compile(a *app, out string, extra []string, diag io.Writer, bundle bool) error {
 	// Re-checked on every build: under dope dev, ard.toml or a path
 	// dependency's version.ard can change.
 	if err := checkDope(a.Dir); err != nil {
@@ -231,6 +250,11 @@ func build(a *app, out string, extra []string, diag io.Writer) error {
 	}
 	if _, err := generate(a, diag); err != nil {
 		return err
+	}
+	if fe := findFrontend(a.Dir); fe != nil && bundle {
+		if err := fe.bundle(diag); err != nil {
+			return err
+		}
 	}
 	ard := ardBinary()
 	cmd := exec.Command(ard, append([]string{"build", "main.ard", "--out", out}, extra...)...)

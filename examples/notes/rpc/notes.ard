@@ -1,0 +1,121 @@
+use dope/live
+use go:strings
+use go:sync
+
+struct Note {
+  id: Int,
+  text: Str,
+  pinned: Bool,
+}
+
+struct Invalid {
+  message: Str,
+}
+
+struct NotFound {
+  id: Int,
+}
+
+struct Stats {
+  total: Int,
+  pinned: Int,
+}
+
+// Published after every change, so open pages can update.
+let changes = live::Hub::new()
+
+let lock = &mut sync::Mutex{}
+let store: &mut [Int: Note] = &mut [:]
+mut next_id = 1
+
+fn list() [Note] {
+  lock.Lock()
+  defer lock.Unlock()
+  let all = &mut List::new<Note>()
+  for id in store.keys() {
+    all.push(store.get(id).expect("key from store"))
+  }
+  all.sort(fn(a: Note, b: Note) Bool {
+    a.id < b.id
+  })
+  all.*
+}
+
+fn get(id: Int) Note!NotFound {
+  lock.Lock()
+  defer lock.Unlock()
+  match store.get(id) {
+    note => Result::ok(note),
+    _ => Result::err(NotFound{id: id}),
+  }
+}
+
+fn add(text: Str) Note!Invalid {
+  let trimmed = strings::TrimSpace(text)
+  if trimmed == "" {
+    Result::err(Invalid{message: "a note needs some text"})
+  } else {
+    lock.Lock()
+    let note = Note{
+      id: next_id,
+      text: trimmed,
+      pinned: false,
+    }
+    next_id =+ 1
+    store.set(note.id, note)
+    lock.Unlock()
+    changes.publish()
+    Result::ok(note)
+  }
+}
+
+fn toggle_pin(id: Int) Note!NotFound {
+  lock.Lock()
+  let found = store.get(id)
+  let result: Note!NotFound = match found {
+    note => {
+      let flipped = Note{
+        id: note.id,
+        text: note.text,
+        pinned: not note.pinned,
+      }
+      store.set(id, flipped)
+      Result::ok(flipped)
+    },
+    _ => Result::err(NotFound{id: id}),
+  }
+  lock.Unlock()
+  changes.publish()
+  result
+}
+
+fn remove(id: Int) {
+  lock.Lock()
+  store.delete(id)
+  lock.Unlock()
+  changes.publish()
+}
+
+fn stats() Stats {
+  let all = list()
+  mut pinned = 0
+  for note in all {
+    if note.pinned {
+      pinned =+ 1
+    }
+  }
+  Stats{total: all.size(), pinned: pinned}
+}
+
+// Every note, now and after each change.
+fn watch() live::Watch<[Note]> {
+  live::watch(changes, fn() {
+    list()
+  })
+}
+
+fn watch_stats() live::Watch<Stats> {
+  live::watch(changes, fn() {
+    stats()
+  })
+}

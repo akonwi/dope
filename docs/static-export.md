@@ -9,6 +9,7 @@ time, written as an ordinary dope app.
 - [Trailing slashes](#trailing-slashes)
 - [What works on a static host](#what-works-on-a-static-host)
 - [Not-found pages](#not-found-pages)
+- [Frontends](#frontends)
 - [Markdown](#markdown)
 - [Example](#example)
 
@@ -149,6 +150,17 @@ When the app answers unknown paths with an HTML 404, the export writes it to
 renders that page once, for a made-up path, and the host serves the same file
 for every missing URL. Don't show `request.path` on it: the page would name
 the made-up path, not the one the visitor asked for.
+
+## Frontends
+
+With a frontend in `web/` ([frontends](frontend.md)), `dope export` bundles
+it first, then crawls every file in `web/dist` too, since chunks a script
+loads aren't links the crawler follows. Bundled scripts that call procedures
+are listed as needing the server.
+
+The binary serves a page for client-side routes such as `/admin/users/7`;
+a static host doesn't. Configure the host to rewrite those paths to the
+page's `index.html`, or link only to the pages' own URLs.
 
 ## Markdown
 

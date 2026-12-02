@@ -639,3 +639,25 @@ func TestCrawlDoubleSlashPath(t *testing.T) {
 		t.Errorf("hits %q", hits)
 	}
 }
+
+// A bundle with the generated client inside is reported as needing the
+// server; other scripts aren't.
+func TestCrawlReportsBundledClient(t *testing.T) {
+	dist := t.TempDir()
+	os.MkdirAll(filepath.Join(dist, "assets"), 0o755)
+	os.WriteFile(filepath.Join(dist, "index.html"), []byte(`<script type="module" src="/assets/index-a1.js"></script>`), 0o644)
+	os.WriteFile(filepath.Join(dist, "assets", "index-a1.js"), []byte(`import"./rpc-b2.js";`), 0o644)
+	os.WriteFile(filepath.Join(dist, "assets", "rpc-b2.js"), []byte(`let s={baseUrl:"/_rpc",fetch:f};`), 0o644)
+	os.WriteFile(filepath.Join(dist, "assets", "lazy-c3.js"), []byte(`export const x="/_rpc/notes";`), 0o644)
+	srv := httptest.NewServer(http.FileServer(http.Dir(dist)))
+	defer srv.Close()
+	c := newCrawler(srv.URL, t.TempDir())
+	c.enqueue("/", "")
+	c.enqueuePublic(dist)
+	if err := c.crawl(); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"/assets/rpc-b2.js: RPC client"}; !slices.Equal(c.dynamic, want) {
+		t.Errorf("needs the server: %q, want %q", c.dynamic, want)
+	}
+}

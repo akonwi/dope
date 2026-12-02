@@ -10,6 +10,7 @@ recorded in the [ADRs](#decision-records).
 - [Wire encoding](#wire-encoding)
 - [Live hubs](#live-hubs)
 - [The dev server](#the-dev-server)
+- [Frontend bundles](#frontend-bundles)
 - [The export crawler](#the-export-crawler)
 - [Versions](#versions)
 - [Go code and dependencies](#go-code-and-dependencies)
@@ -25,7 +26,10 @@ assets/datastar.js                     the bundled Datastar client
 version.go                             Go package `dope`: embeds version.ard and ard.toml
 cmd/dope/                              the CLI (its own Go module)
 cmd/dope/templates/app/                the `dope new` template, embedded in the CLI
-examples/                              todos (RPC + Datastar), site (static export), geometry (a dependency)
+cmd/dope/bundler/run.mjs               the Vite runner for web/, embedded in the CLI
+testdata/                              bundles for production_test.ard
+examples/                              todos (RPC + Datastar), notes (a React frontend),
+                                       site (static export), geometry (a dependency)
 ```
 
 ## Code generation
@@ -222,6 +226,55 @@ glue is involved: Ard's channels and `select` are enough.
   `dope::listen` turns compression off and keeps its start and stop lines
   quiet.
 
+## Frontend bundles
+
+An app with `web/package.json` has a frontend, bundled by Vite with dope's
+configuration
+([ADR 0017](adrs/0017-bundle-frontends-with-vite-managed-by-dope.md)).
+
+- **The runner.** `cmd/dope/bundler/run.mjs` is embedded in the CLI and
+  written to `web/node_modules/.dope/run.mjs` before each use, so `import
+  ("vite")` and the plugins resolve from the app's packages. Its modes are
+  `dev <app> <port>`, `build <app>`, and `check <app>`. It finds pages (every
+  `index.html` under `web/` outside `node_modules/` and `dist/`), imports the
+  known plugins the package lists, loads `web/bundle.config.*` with
+  `loadConfigFromFile`, refuses `public/assets/` when building (it would be
+  cached as hashed output), and merges dope's settings over it with
+  `mergeConfig`. `mergeConfig` concatenates arrays, so the pages are set
+  again after the merge. `check` runs the `tsc` that `web/` resolves with
+  the runner's own runtime (`process.execPath`), so no `node` is needed
+  under bun.
+- **Runtime and installs.** `packageManager` reads `web/`'s lockfile, else
+  picks bun when installed, else npm; the install runs only without
+  `node_modules`. The runner runs under bun for bun projects and node
+  otherwise, falling back to whichever is installed.
+- **Generation.** `generate` writes the client to `web/src/gen/` and, when
+  `web/dist` is missing or empty, a placeholder `index.html`, because an
+  `embed::fs` pattern that matches no files is a compile error. It does this
+  even when the app has no rpc modules.
+- **Dev handoff.** `dope dev` starts the runner on a free port before the
+  first build and stops it on exit; dev rebuilds call `compile` without
+  bundling. Under `DOPE_DEV_ROOT`, `dope::bundle` answers unmatched GETs and
+  HEADs with a 404 carrying `X-Dope-Unmatched: 1` and, while `listen` logs
+  requests, counts the request under its path; the request log skips a 404
+  for a counted path and takes it off the count. The proxy's
+  `ModifyResponse` holds such a 404 and returns a sentinel error, and its
+  `ErrorHandler` forwards the request to Vite with Vite's own `Host` (Vite
+  rejects unknown hosts). A Vite 404 for a navigation is retried at the
+  nearest folder in `web/` with an `index.html`, the same rule
+  `dope::bundle` applies to the embed. Anything else replays the held
+  response. WebSocket upgrades whose `Sec-WebSocket-Protocol` starts with
+  `vite-` go to Vite before the request waits for a swap. The reload script
+  is injected into Vite's HTML too. The watcher skips `web/`, which Vite
+  watches.
+- **Serving.** `dope::bundle` descends through single-directory levels of
+  the embed, stopping at `dist`. It shares `mount_static`'s asset cache
+  and adds the `immutable` policy for `/assets/` and the nearest-page
+  fallback for navigations.
+- **Export.** The crawler queues every file in `web/dist`, and flags scripts
+  that contain the client's default base URL, `"/_rpc"`, as needing the
+  server.
+
 ## The export crawler
 
 `dope export` builds the app, runs it with `DOPE_EXPORT=1` on a free loopback
@@ -301,3 +354,4 @@ Lasting decisions are recorded in [docs/adrs](adrs/):
 - [0014: Validate HTML Names and Encode Datastar Action URLs](adrs/0014-validate-html-names-and-encode-datastar-action-urls.md)
 - [0015: Leave Markdown to Apps](adrs/0015-leave-markdown-to-apps.md)
 - [0016: Call RPC Across Origins with Dram's CORS](adrs/0016-call-rpc-across-origins-with-drams-cors.md)
+- [0017: Bundle Frontends with Vite, Managed by dope](adrs/0017-bundle-frontends-with-vite-managed-by-dope.md)

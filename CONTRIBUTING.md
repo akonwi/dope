@@ -21,6 +21,7 @@ ffi/rpcargs/           Go: RPC argument checking
 cmd/dope/              the CLI, a separate Go module; templates/app is the `dope new` template
 assets/                the bundled Datastar client
 examples/todos/        Datastar and typed-RPC frontends over one rpc module
+examples/notes/        a bundled React frontend in web/, beside a Datastar page
 examples/site/         a blog, exported to static files; renders Markdown with goldmark from its own go.mod
 examples/geometry/     a dependency package, for RPC types from dependencies
 docs/                  guides, internals, and ADRs
@@ -46,6 +47,7 @@ checkout, and on Dram from Git at the commit dope pins.
 ```sh
 ./bin/dope dev examples/todos --port 8091     # http://localhost:8091
 ./bin/dope dev examples/site --port 8093
+./bin/dope dev examples/notes --port 8095     # installs web/ with bun the first time
 ./bin/dope build examples/todos --out bin/todos
 ./bin/dope export examples/site --out dist
 ./bin/dope gen examples/todos                 # regenerate only
@@ -106,7 +108,22 @@ bun $DOPE/examples/todos/e2e/dev.mjs        # the dope dev loop
 `examples/todos/pages.ard` and `public/style.css`, waits for the reload, and
 restores them.
 
-The production test starts a built binary itself and needs no Playwright:
+With `dope dev examples/notes --port 8095` running:
+
+```sh
+bun $DOPE/examples/notes/e2e/app.mjs        # the React frontend, client routes, live updates
+bun $DOPE/examples/notes/e2e/dev.mjs        # hot updates, rebuilds, and build errors
+```
+
+`app.mjs` also passes against the built binary (`DOPE_URL`). Its production
+test starts the binary itself:
+
+```sh
+./bin/dope build examples/notes --out /tmp/notes
+DOPE_BIN=/tmp/notes DOPE_PORT=8195 bun examples/notes/e2e/production.mjs
+```
+
+The todos production test starts a built binary itself and needs no Playwright:
 
 ```sh
 ./bin/dope build examples/todos --out /tmp/todos
@@ -141,6 +158,8 @@ Ard types:
 ./bin/dope gen examples/todos
 (cd examples/todos && tsc -p .)
 ```
+
+`dope build examples/notes` type-checks the notes frontend (`web/`) itself.
 
 ## Formatting
 

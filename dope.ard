@@ -31,6 +31,44 @@ enum Log {
   off,
 }
 
+// Requests `bundle` passed to the dev server's bundler, by path, while
+// `listen` logs requests. Their 404s aren't logged: under `dope dev` the
+// bundler answers them. Each entry counts requests whose completion hasn't
+// been logged yet.
+private struct HandedOff {
+  lock: sync::Mutex,
+  paths: [Str: Int],
+}
+
+mut handed_off = &mut HandedOff{lock: sync::Mutex{}, paths: [:]}
+
+mut logging_requests = false
+
+private fn hand_off(request_path: Str) {
+  if logging_requests {
+    handed_off.lock.Lock()
+    handed_off.paths.set(request_path, handed_off.paths.get(request_path).or(0) + 1)
+    handed_off.lock.Unlock()
+  }
+}
+
+private fn was_handed_off(done: dram::Completion) Bool {
+  match done.status == 404 and (done.method == "GET" or done.method == "HEAD") {
+    false => false,
+    true => {
+      handed_off.lock.Lock()
+      defer handed_off.lock.Unlock()
+      let pending = handed_off.paths.get(done.path).or(0)
+      if pending > 1 {
+        handed_off.paths.set(done.path, pending - 1)
+      } else if pending == 1 {
+        handed_off.paths.delete(done.path)
+      }
+      pending > 0
+    },
+  }
+}
+
 // Serve `app` until SIGINT or SIGTERM, then shut down gracefully.
 //
 // - Address: `$PORT` when set (`dope dev`, `export` and most hosts set it),
@@ -79,8 +117,11 @@ fn listen(
   match format {
     Log::off => (),
     _ => {
+      logging_requests = true
       app.on_complete(fn(done: dram::Completion) {
-        log_request(format, done)
+        if not was_handed_off(done) {
+          log_request(format, done)
+        }
       })
       app.on_panic(fn(report: dram::Panic) {
         log_panic(format, report)
@@ -401,6 +442,125 @@ private fn missing(request: dram::Request, response: &mut dram::Response, handle
     },
     _ => response.text(404, "Not Found"),
   }
+}
+
+// Serve the frontend bundle that `dope build` writes into web/dist, for
+// every GET or HEAD that no route matched:
+//
+//   let frontend = embed::fs(["web/dist"])
+//   dope::bundle(app, frontend)
+//
+// It replaces `mount_static`: the app's public/ is part of the bundle.
+//
+// - A file in the bundle is served with an ETag. Files under `assets/`,
+//   whose names carry a content hash, are cached for a year as
+//   `immutable`; the rest, like `index.html`, revalidate (`no-cache`).
+// - A page navigation to a path that isn't a file gets the nearest
+//   `index.html` above it, so `/admin/users/7` is served
+//   `admin/index.html` and the page's client-side router takes over.
+// - Anything else is a 404, rendered by `not_found` when given.
+//
+// Under `dope dev`, the dev server answers from the bundler instead: this
+// replies 404 with a marker header, and the dev server asks the bundler.
+fn bundle(app: &mut dram::App, files: embed::FS, not_found: dram::Handler?) {
+  let root = bundle_root(files)
+  let served = match root == "." {
+    true => files,
+    false => files.sub(root).expect("embedded directory"),
+  }
+  let developing = dev_root().is_some()
+  let cache = &mut AssetCache{lock: sync::Mutex{}, assets: [:]}
+  app.not_found(fn(request: dram::Request, response: &mut dram::Response) {
+    let readable = request.method == "GET" or request.method == "HEAD"
+    if developing {
+      if readable {
+        response.headers.set("X-Dope-Unmatched", "1")
+        hand_off(request.path)
+      }
+      missing(request, response, not_found)
+    } else if not readable {
+      missing(request, response, not_found)
+    } else {
+      match cached_static(cache, served, request.path) {
+        ok(asset) => send_asset(request, response, asset, bundle_cache_control(request.path)),
+        err => {
+          match navigation(request) {
+            true => {
+              match nearest_page(cache, served, request.path) {
+                ok(asset) => send_asset(request, response, asset),
+                err => missing(request, response, not_found),
+              }
+            },
+            false => missing(request, response, not_found),
+          }
+        },
+      }
+    }
+  })
+}
+
+// The directory of the embed to serve: down through directories that are
+// the only entry of their parent, stopping at `dist`. For
+// `embed::fs(["web/dist"])` that is `web/dist`.
+private fn bundle_root(files: embed::FS) Str {
+  mut dir = "."
+  for _ in 0..16 {
+    if path::Base(dir) == "dist" {
+      break
+    }
+    let entries = files.read_dir(dir).or([])
+    if entries.size() != 1 {
+      break
+    }
+    let entry = entries.at(0).expect("one entry")
+    if not entry.is_dir {
+      break
+    }
+    dir = match dir == "." {
+      true => entry.name,
+      false => path::Join(dir, entry.name),
+    }
+  }
+  dir
+}
+
+// Bundler output under assets/ is named by content hash, so it never
+// changes at one URL.
+private fn bundle_cache_control(request_path: Str) Str? {
+  match strings::HasPrefix(path::Clean("/" + request_path), "/assets/") {
+    true => Maybe::new("public, max-age=31536000, immutable"),
+    false => Maybe::new(),
+  }
+}
+
+// Whether a request is a browser loading a page, as opposed to a script,
+// an image, or a Datastar action.
+private fn navigation(request: dram::Request) Bool {
+  match request.headers.get("Datastar-Request").is_some() {
+    true => false,
+    false => {
+      match request.headers.get("Sec-Fetch-Mode").or("") {
+        "navigate" => true,
+        "" => strings::Contains(request.headers.get("Accept").or(""), "text/html"),
+        _ => false,
+      }
+    },
+  }
+}
+
+// The `index.html` closest above a path: for `/admin/users/7`, the first of
+// `admin/users/index.html`, `admin/index.html`, and `index.html`.
+private fn nearest_page(cache: &mut AssetCache, files: embed::FS, request_path: Str) Asset!Str {
+  mut dir = path::Dir(path::Clean("/" + request_path))
+  mut found: Asset!Str = Result::err("no page")
+  for _ in 0..64 {
+    found = cached_static(cache, files, path::Join(dir, "index.html"))
+    if found.is_ok() or dir == "/" {
+      break
+    }
+    dir = path::Dir(dir)
+  }
+  found
 }
 
 // Whether the app is running under `dope export`.

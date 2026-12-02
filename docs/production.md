@@ -10,6 +10,7 @@ Datastar inside. Run it with `PORT` set; `dope::listen` handles the rest.
 - [Panics](#panics)
 - [Compression](#compression)
 - [Static files and caching](#static-files-and-caching)
+- [Frontend bundles](#frontend-bundles)
 - [Trailing slashes](#trailing-slashes)
 - [Health checks](#health-checks)
 - [Timeouts](#timeouts)
@@ -162,6 +163,23 @@ app.get("/app.js", fn(request: dram::Request, response: &mut dram::Response) {
 ```
 
 `asset.version()` is the content hash, for cache-busting URLs.
+
+## Frontend bundles
+
+An app with a frontend in `web/` serves it with `dope::bundle` instead of
+`mount_static` ([frontends](frontend.md#serving)):
+
+```ard
+let frontend = embed::fs(["web/dist"])
+dope::bundle(app, frontend, not_found: pages::not_found)
+```
+
+- Files under `/assets/`, named by content hash, get
+  `Cache-Control: public, max-age=31536000, immutable`. Other files,
+  `index.html` included, get an ETag and `no-cache`, as above.
+- A page navigation to a path that is neither a route nor a file gets the
+  nearest `index.html` above it, for client-side routes. Other requests get
+  a 404, rendered by `not_found` when given.
 
 ## Trailing slashes
 

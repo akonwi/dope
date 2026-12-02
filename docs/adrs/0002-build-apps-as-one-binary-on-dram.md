@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. Amended by [0017](./0017-bundle-frontends-with-vite-managed-by-dope.md), which adds bundled frontends in `web/`.
 
 ## Context
 

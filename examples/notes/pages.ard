@@ -1,0 +1,72 @@
+use dope
+use dope/datastar as ds
+use dope/html as h
+use dope/live
+use dram
+use notes/rpc/notes
+
+// A server-rendered page beside the bundled frontend: Ard routes are
+// matched before dope::bundle.
+fn register(app: &mut dram::App) {
+  ds::mount(app)
+
+  app.get("/server/", fn(request: dram::Request, response: &mut dram::Response) {
+    dope::page(response, page())
+  })
+
+  app.get("/server/live", fn(request: dram::Request, response: &mut dram::Response) {
+    live::stream(request, response, notes::changes, fn(events) {
+      ds::patch_elements(events, note_list(notes::list()))
+    })
+  })
+}
+
+fn page() h::Html {
+  h::document(
+    "dope · notes (server)",
+    head: [h::stylesheet("/style.css"), ds::client()],
+    body: [
+      h::main(
+        attrs: [ds::init(ds::get("/server/live"))],
+        children: [
+          h::h1(text: "notes, rendered in Ard"),
+          h::p(
+            class: "sub",
+            children: [h::text("Datastar over a live stream · "), h::a(href: "/", text: "React version")],
+          ),
+          note_list(notes::list()),
+        ],
+      ),
+    ],
+  )
+}
+
+fn note_list(all: [notes::Note]) h::Html {
+  let items = &mut List::new<h::Html>()
+  for note in all {
+    let class = match note.pinned {
+      true => "pinned",
+      false => "",
+    }
+    items.push(h::li(class: class, text: note.text))
+  }
+  h::ul(id: "server-list", children: items.*)
+}
+
+fn not_found(request: dram::Request, response: &mut dram::Response) {
+  dope::page(
+    response,
+    h::document(
+      "Not found",
+      head: [h::stylesheet("/style.css")],
+      body: [
+        h::main(
+          children: [
+            h::h1(text: "Not found"),
+            h::p(children: [h::a(href: "/", text: "Back to the notes")]),
+          ],
+        ),
+      ],
+    ),
+  )
+}

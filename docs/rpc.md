@@ -99,6 +99,9 @@ gen/client/rpc.js     the browser client, served at /_dope/rpc.js
 gen/client/rpc.d.ts   its TypeScript types, served at /_dope/rpc.d.ts
 ```
 
+With a [frontend](frontend.md) in `web/`, the client and its types are also
+written to `web/src/gen/`, to import as `./gen/rpc`.
+
 A signature that can't cross the wire fails generation with a message that
 names the procedure and parameter, for example
 `myapp/rpc/shapes::area: parameter shape: union Shape cannot cross the wire; use a struct with a kind field (an enum) instead`.
@@ -152,6 +155,9 @@ import { configure, notes } from "https://api.example.com/_dope/rpc.js";
 configure({ baseUrl: "https://api.example.com/_rpc", credentials: "include" });
 const total = await notes.count();
 ```
+
+A [bundled frontend](frontend.md) in `web/` is served from the app's own
+origin and needs neither: it imports the client from `web/src/gen/`.
 
 The client module can be imported from the app, as here, since the CORS
 grant covers it too, or copied from `gen/client/rpc.js` into the frontend's
@@ -358,6 +364,9 @@ types:
 ```
 
 `dope new` writes this file. Run `tsc -p .` after `dope gen` to check.
+
+A [bundled frontend](frontend.md) imports the copy in `web/src/gen/` by a
+relative path and needs no mapping; `dope build` type-checks it.
 
 ## Ard notes
 

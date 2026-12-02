@@ -72,6 +72,11 @@ func export(a *app, outDir string, routes []string) error {
 		c.enqueue(p, "")
 	}
 	c.enqueuePublic(filepath.Join(a.Dir, "public"))
+	if findFrontend(a.Dir) != nil {
+		// Bundled chunks loaded by scripts, and files referenced from them,
+		// aren't links the crawler can see.
+		c.enqueuePublic(filepath.Join(a.Dir, "web", "dist"))
+	}
 	if err := c.crawl(); err != nil {
 		return err
 	}
@@ -330,16 +335,26 @@ func (c *crawler) fetch(item crawlItem) error {
 	case strings.Contains(contentType, "javascript"):
 		// Relative module imports are followed; bare specifiers and URLs
 		// with hosts are left to the browser.
+		rpc := false
 		for _, m := range jsImport.FindAllStringSubmatch(string(body), -1) {
 			target := m[1] + m[2]
 			if strings.HasSuffix(target, "/_dope/rpc.js") && page != "/_dope/rpc.js" {
-				c.dynamic = append(c.dynamic, page+": RPC client")
+				rpc = true
 			}
 			c.follow(target, final)
+		}
+		// A bundle with the client inside: its default base URL.
+		if page != "/_dope/rpc.js" && bundledClient.Match(body) {
+			rpc = true
+		}
+		if rpc {
+			c.dynamic = append(c.dynamic, page+": RPC client")
 		}
 	}
 	return nil
 }
+
+var bundledClient = regexp.MustCompile(`["'` + "`" + `]/_rpc["'` + "`" + `]`)
 
 var jsImport = regexp.MustCompile(`(?m)(?:^|[;\s])(?:import|export)\s[^'"]*?from\s*['"](\.{0,2}/[^'"]+)['"]|import\(\s*['"](\.{0,2}/[^'"]+)['"]\s*\)`)
 

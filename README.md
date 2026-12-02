@@ -51,6 +51,7 @@ myapp/
   rpc/counter.ard      every public function is an RPC procedure
   public/              static files, compiled into the binary
   gen/                 written by `dope gen`; not committed
+  web/                 optional: a bundled frontend (React, Solid, ...)
 ```
 
 ```ard
@@ -83,6 +84,10 @@ fn main() {
 - **HTML and Datastar.** `dope/html` builds escaped HTML from plain Ard
   functions, and `dope/datastar` adds Datastar attributes, actions, signals,
   and patch responses. See [docs/html-datastar.md](docs/html-datastar.md).
+- **Frontends.** A `web/` folder with a `package.json` is a bundled
+  frontend: React, Solid, Vue, Svelte, or plain TypeScript, built by Vite
+  with dope's configuration, hot-updated under `dope dev`, and embedded in
+  the binary. See [docs/frontend.md](docs/frontend.md).
 - **Live updates.** `live::Hub` broadcasts changes. Datastar pages stay live
   over an event stream, and an rpc function returning `live::Watch<T>`
   becomes a typed subscription in the client. See [docs/live.md](docs/live.md).
@@ -117,6 +122,7 @@ Guides:
 - [RPC](docs/rpc.md)
 - [HTML and Datastar](docs/html-datastar.md)
 - [Live updates](docs/live.md)
+- [Frontends](docs/frontend.md)
 - [Static export](docs/static-export.md)
 - [Security and authentication](docs/security-auth.md)
 - [Production](docs/production.md)
@@ -130,7 +136,8 @@ For contributors:
 - [CONTRIBUTING.md](CONTRIBUTING.md)
 
 The examples in [examples/](examples/) are a todo app with both a Datastar
-and a typed-RPC frontend ([examples/todos](examples/todos)) and a small blog
+and a typed-RPC frontend ([examples/todos](examples/todos)), a notes app with
+a bundled React frontend ([examples/notes](examples/notes)), and a small blog
 exported to static files ([examples/site](examples/site)).
 
 ## License

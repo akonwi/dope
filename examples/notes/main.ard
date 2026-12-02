@@ -1,0 +1,20 @@
+use ard/embed
+
+use dope
+use dram
+use notes/gen/rpc
+use notes/pages
+
+// The frontend in web/, bundled by `dope build` into web/dist. Under
+// `dope dev` the bundler's dev server serves it instead.
+let frontend = embed::fs(["web/dist"])
+
+fn main() {
+  let app = &mut dram::App::new()
+  pages::register(app)
+  rpc::register(app)
+  // web/index.html at /, web/stats/index.html at /stats/, public/, and the
+  // nearest page for client-side routes such as /notes/3.
+  dope::bundle(app, frontend, not_found: pages::not_found)
+  dope::listen(app, 8095)
+}

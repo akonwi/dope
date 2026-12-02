@@ -102,6 +102,10 @@ Builds the app, runs it, and serves it through a proxy on `--port` (default
   Datastar patches are left alone.
 - **Errors.** Build failures, including unsupported RPC signatures, are shown
   in the browser until the next good build.
+- **Frontends.** With a `web/package.json`, `dope dev` also runs Vite's dev
+  server on a private loopback port. Requests the app doesn't match go to it,
+  and edits under `web/` are its hot updates. See
+  [frontends](frontend.md#development).
 
 The proxy listens on `--host`, `127.0.0.1` by default. Build-error pages show
 source, so pass `--host 0.0.0.0` (or an interface's address) only on a
@@ -120,7 +124,10 @@ dope build -- --platform linux/amd64   # flags after -- go to `ard build`
 ```
 
 Regenerates the RPC layer and compiles `main.ard` into one binary with
-`ard build`. See [production](production.md) for running it.
+`ard build`. With a `web/package.json`, it first installs `web/`'s packages
+if needed, type-checks `web/` when it has a `tsconfig.json`, and bundles it
+into `web/dist`; see [frontends](frontend.md#building). See
+[production](production.md) for running it.
 
 ## dope export
 
@@ -129,7 +136,8 @@ dope export                       # into ./dist
 dope export --out site --route /drafts/preview --route /hidden
 ```
 
-Builds and runs the app, crawls it, and writes static files into `--out`
+Builds and runs the app (bundling `web/`, as `dope build` does), crawls it,
+and writes static files into `--out`
 (default `dist`), which is deleted first. Fails on broken links, on two URLs
 with different content for one file, and on URLs with `%2F`, and lists
 pages that need the server, HTML written as a folder because its path has
@@ -143,7 +151,9 @@ dope gen
 ```
 
 Writes `gen/rpc.ard`, `gen/client/rpc.js`, and `gen/client/rpc.d.ts` from
-`rpc/*.ard`, and prints how many procedures it found. `dev`, `build`, and
+`rpc/*.ard`, and prints how many procedures it found. With a
+`web/package.json`, it also writes the client to `web/src/gen/` and a
+placeholder page to `web/dist/` until the frontend is bundled. `dev`, `build`, and
 `export` run it, so it's needed on its own only to refresh the generated types
 for an editor or `tsc`. Files whose content hasn't changed aren't rewritten.
 It fails when the app has no `rpc/` modules, when they don't type-check, or

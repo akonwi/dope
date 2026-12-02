@@ -5,3 +5,6 @@ examples/*/gen/
 examples/*/.dope-entry.ard
 examples/*/e2e/*.png
 dist/
+node_modules/
+examples/*/web/dist/
+examples/*/web/src/gen/

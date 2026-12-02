@@ -8,10 +8,13 @@ use dram
 use go:io
 use go:net/http
 use go:net/http/httptest
+use go:os
 use go:strings
 use go:time
 
 let bundled = embed::fs(["assets"])
+let frontend = embed::fs(["testdata/bundle/web/dist"])
+let mixed = embed::fs(["testdata/mixed/dist"])
 
 private fn serve(app: &mut dram::App, method: Str, target: Str, if_none_match: Str) &mut httptest::ResponseRecorder {
   let handler: http::Handler = app.*
@@ -87,6 +90,115 @@ test fn mount_static_and_serve_file_validate_embedded_files() Void!Str {
     "HEAD length",
   )
   try testing::assert(serve(app, "GET", "/missing.js", "*").Code == 404, "missing file is not 404")
+  testing::pass()
+}
+
+private fn request(app: &mut dram::App, target: Str, headers: [Str: Str]) &mut httptest::ResponseRecorder {
+  let handler: http::Handler = app.*
+  let recorder = httptest::NewRecorder()
+  let raw = httptest::NewRequest("GET", target, strings::NewReader(""))
+  for name, value in headers {
+    raw.Header.Set(name, value)
+  }
+  handler.ServeHTTP(recorder, raw)
+  recorder
+}
+
+private fn page(app: &mut dram::App, target: Str) &mut httptest::ResponseRecorder {
+  request(app, target, ["Sec-Fetch-Mode": "navigate", "Accept": "text/html"])
+}
+
+test fn bundle_serves_files_with_cache_policies() Void!Str {
+  let app = &mut dram::App::new()
+  dope::bundle(app, frontend)
+
+  let index = serve(app, "GET", "/", "")
+  try testing::assert(index.Code == 200, "/ status")
+  try testing::assert(strings::Contains(index.Body.String(), "<title>root</title>"), "/ body")
+  try testing::assert(index.Header().Get("Cache-Control") == "no-cache", "index.html cache policy")
+  try testing::assert(serve(app, "GET", "/", index.Header().Get("ETag")).Code == 304, "index.html 304")
+
+  let script = serve(app, "GET", "/assets/app-Bx1.js", "")
+  try testing::assert(script.Code == 200, "asset status")
+  try testing::assert(
+    script.Header().Get("Cache-Control") == "public, max-age=31536000, immutable",
+    "hashed asset cache policy: {script.Header().Get("Cache-Control")}",
+  )
+  try testing::assert(script.Header().Get("ETag") != "", "asset ETag")
+
+  let robots = serve(app, "GET", "/robots.txt", "")
+  try testing::assert(robots.Code == 200, "public file")
+  try testing::assert(robots.Header().Get("Cache-Control") == "no-cache", "public file cache policy")
+
+  let admin = serve(app, "GET", "/admin/", "")
+  try testing::assert(strings::Contains(admin.Body.String(), "<title>admin</title>"), "nested page")
+  let head = serve(app, "HEAD", "/assets/app-Bx1.js", "")
+  try testing::assert(head.Code == 200 and head.Body.String() == "", "HEAD")
+  testing::pass()
+}
+
+test fn bundle_serves_the_nearest_page_to_navigations() Void!Str {
+  let app = &mut dram::App::new()
+  dope::bundle(app, frontend)
+
+  let deep = page(app, "/admin/users/7")
+  try testing::assert(deep.Code == 200, "deep admin route status {deep.Code}")
+  try testing::assert(
+    strings::Contains(deep.Body.String(), "<title>admin</title>"),
+    "deep admin route page",
+  )
+  try testing::assert(deep.Header().Get("Cache-Control") == "no-cache", "fallback cache policy")
+  let other = page(app, "/settings/profile")
+  try testing::assert(strings::Contains(other.Body.String(), "<title>root</title>"), "root fallback")
+  let accept_only = request(app, "/elsewhere", ["Accept": "text/html,application/xhtml+xml"])
+  try testing::assert(accept_only.Code == 200, "Accept: text/html is a navigation")
+
+  // Scripts, images and Datastar actions get a 404, not a page.
+  try testing::assert(serve(app, "GET", "/assets/missing.js", "").Code == 404, "missing asset")
+  try testing::assert(
+    request(app, "/assets/gone.js", ["Sec-Fetch-Mode": "no-cors", "Accept": "text/html"]).Code == 404,
+    "a script fetch is not a navigation",
+  )
+  try testing::assert(
+    request(app, "/admin/x", ["Accept": "text/html", "Datastar-Request": "true"]).Code == 404,
+    "a Datastar action is not a navigation",
+  )
+  try testing::assert(serve(app, "POST", "/admin/x", "").Code == 404, "POST")
+  testing::pass()
+}
+
+test fn bundle_beside_routes_renders_not_found() Void!Str {
+  let app = &mut dram::App::new()
+  app.get("/", fn(request, response) {
+    response.text(200, "server page")
+  })
+  dope::bundle(app, mixed, not_found: fn(request, response) {
+    response.text(200, "custom missing")
+  })
+
+  try testing::assert(serve(app, "GET", "/", "").Body.String() == "server page", "routes win")
+  let spa = page(app, "/spa/boards/3")
+  try testing::assert(strings::Contains(spa.Body.String(), "<title>spa</title>"), "spa fallback")
+  let missing = page(app, "/nope")
+  try testing::assert(missing.Code == 404, "no page above /nope: {missing.Code}")
+  try testing::assert(missing.Body.String() == "custom missing", "not_found renders")
+  try testing::assert(serve(app, "GET", "/assets/spa-Cy2.js", "").Code == 200, "mixed asset")
+  testing::pass()
+}
+
+test fn bundle_defers_to_the_dev_server() Void!Str {
+  os::Setenv("DOPE_DEV_ROOT", "/tmp")
+  let app = &mut dram::App::new()
+  dope::bundle(app, frontend)
+  os::Unsetenv("DOPE_DEV_ROOT")
+
+  let index = page(app, "/")
+  try testing::assert(index.Code == 404, "dev: the bundler answers, not the embed")
+  try testing::assert(index.Header().Get("X-Dope-Unmatched") == "1", "dev marker")
+  try testing::assert(
+    serve(app, "POST", "/x", "").Header().Get("X-Dope-Unmatched") == "",
+    "no marker on POST",
+  )
   testing::pass()
 }
 

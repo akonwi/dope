@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -33,6 +35,9 @@ import (
 //   - public/ changes only reload the browser; the app reads public/ from
 //     disk under DOPE_DEV_ROOT.
 //   - Failed builds are shown in the browser until the next good build.
+//   - A frontend in web/ is served by the bundler's dev server, behind the
+//     app: GETs the app doesn't answer, and the bundler's HMR socket, go
+//     to it.
 //
 // The proxy listens on host, 127.0.0.1 unless --host says otherwise: build
 // errors show source, so it stays off other interfaces by default.
@@ -45,6 +50,15 @@ func dev(a *app, host string, port int) error {
 
 	s := &devServer{app: a, tmp: tmp, clients: map[chan string]struct{}{}}
 	s.ready = make(chan struct{})
+	if fe := findFrontend(a.Dir); fe != nil {
+		bundlerPort, stop, err := fe.serve()
+		if err != nil {
+			return err
+		}
+		defer stop()
+		s.web = fe.dir
+		s.bundler = &url.URL{Scheme: "http", Host: fmt.Sprintf("127.0.0.1:%d", bundlerPort)}
+	}
 
 	listener, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
@@ -59,7 +73,7 @@ func dev(a *app, host string, port int) error {
 	go s.watch(trigger)
 
 	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	for {
 		select {
 		case needsBuild := <-trigger:
@@ -93,6 +107,11 @@ type devServer struct {
 	app *app
 	tmp string
 
+	// The frontend's directory and its bundler's dev server, when the app
+	// has web/package.json.
+	web     string
+	bundler *url.URL
+
 	mu       sync.Mutex
 	ready    chan struct{} // closed when target/buildErr are usable
 	target   *url.URL
@@ -112,7 +131,7 @@ func (s *devServer) rebuild() {
 	started := time.Now()
 	binary := filepath.Join(s.tmp, fmt.Sprintf("app-%d", s.builds))
 	var output bytes.Buffer
-	err := build(s.app, binary, nil, io.MultiWriter(&output, os.Stderr))
+	err := compile(s.app, binary, nil, io.MultiWriter(&output, os.Stderr), false)
 	if err != nil {
 		// Generator errors are returned, not written; show them too.
 		if !diagnostics.IsAlreadyReported(err) {
@@ -247,6 +266,10 @@ func (s *devServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.events(w, r)
 		return
 	}
+	if s.bundler != nil && isBundlerSocket(r) {
+		s.proxyBundler(w, r, r.URL.Path, nil)
+		return
+	}
 	s.mu.Lock()
 	ready := s.ready
 	s.mu.Unlock()
@@ -270,14 +293,171 @@ func (s *devServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// starts (an SSE reply starts at once); the transport's final read of
 	// the body then fails, and it drops the upstream connection mid-reply.
 	http.NewResponseController(w).EnableFullDuplex()
+	var unmatched *heldResponse
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
 			pr.Out.Host = pr.In.Host
 		},
-		ModifyResponse: injectReload,
+		ModifyResponse: func(resp *http.Response) error {
+			marked := resp.Header.Get(unmatchedHeader) != ""
+			resp.Header.Del(unmatchedHeader)
+			if err := injectReload(resp); err != nil {
+				return err
+			}
+			if marked && s.bundler != nil && resp.StatusCode == http.StatusNotFound {
+				// dope::bundle had nothing: hold the app's 404 and ask the
+				// bundler.
+				held, err := holdResponse(resp)
+				if err != nil {
+					return err
+				}
+				unmatched = held
+				return errUnmatched
+			}
+			return nil
+		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			if errors.Is(err, errUnmatched) {
+				s.toBundler(w, r, unmatched)
+				return
+			}
 			http.Error(w, "dope dev: "+err.Error(), http.StatusBadGateway)
+		},
+	}
+	proxy.ServeHTTP(w, r)
+}
+
+// unmatchedHeader marks a 404 from dope::bundle under dope dev: no route or
+// file matched, so the bundler's dev server may have the path.
+const unmatchedHeader = "X-Dope-Unmatched"
+
+// errUnmatched hands a request from ModifyResponse to the ErrorHandler,
+// which passes it on.
+var errUnmatched = errors.New("unmatched")
+
+// A response read in full, to be replayed.
+type heldResponse struct {
+	status int
+	header http.Header
+	body   []byte
+}
+
+func holdResponse(resp *http.Response) (*heldResponse, error) {
+	body, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil {
+		return nil, err
+	}
+	return &heldResponse{resp.StatusCode, resp.Header.Clone(), body}, nil
+}
+
+func (h *heldResponse) replay(w http.ResponseWriter) {
+	for name, values := range h.header {
+		w.Header()[name] = values
+	}
+	w.WriteHeader(h.status)
+	w.Write(h.body)
+}
+
+// isBundlerSocket reports whether a request opens the bundler's HMR
+// socket (Vite's protocols are vite-hmr and vite-ping).
+func isBundlerSocket(r *http.Request) bool {
+	return strings.EqualFold(r.Header.Get("Upgrade"), "websocket") &&
+		strings.HasPrefix(r.Header.Get("Sec-WebSocket-Protocol"), "vite-")
+}
+
+// isNavigation reports whether a request is the browser loading a page, as
+// dope::bundle decides it.
+func isNavigation(r *http.Request) bool {
+	if r.Header.Get("Datastar-Request") != "" {
+		return false
+	}
+	switch r.Header.Get("Sec-Fetch-Mode") {
+	case "navigate":
+		return true
+	case "":
+		return strings.Contains(r.Header.Get("Accept"), "text/html")
+	}
+	return false
+}
+
+// toBundler serves a GET that the app didn't match from the bundler's dev
+// server. A page navigation the bundler can't answer gets the nearest page
+// above it, as dope::bundle serves it in production; anything else gets the
+// app's 404.
+func (s *devServer) toBundler(w http.ResponseWriter, r *http.Request, app *heldResponse) {
+	p := r.URL.Path
+	navigation := isNavigation(r)
+	if navigation && !strings.HasSuffix(p, "/") && s.page(p) {
+		p += "/" // a folder with an index.html, as dope::bundle serves it
+	}
+	s.proxyBundler(w, r, p, func() {
+		if navigation {
+			if page, ok := s.nearestPage(p); ok {
+				s.proxyBundler(w, r, page, func() { app.replay(w) })
+				return
+			}
+		}
+		app.replay(w)
+	})
+}
+
+// page reports whether the folder at URL path p has an index.html in web/.
+func (s *devServer) page(p string) bool {
+	clean := path.Clean("/" + p)
+	// The folders the bundler doesn't take pages from: web/dist, and
+	// node_modules and dot folders at any depth.
+	for i, segment := range strings.Split(clean, "/")[1:] {
+		if i == 0 && segment == "dist" || segment == "node_modules" || strings.HasPrefix(segment, ".") {
+			return false
+		}
+	}
+	info, err := os.Stat(filepath.Join(s.web, filepath.FromSlash(clean), "index.html"))
+	return err == nil && !info.IsDir()
+}
+
+// nearestPage is the URL of the closest folder above p with an index.html.
+func (s *devServer) nearestPage(p string) (string, bool) {
+	dir := path.Dir(path.Clean("/" + p))
+	for {
+		if s.page(dir) {
+			if dir != "/" {
+				dir += "/"
+			}
+			return dir, true
+		}
+		if dir == "/" {
+			return "", false
+		}
+		dir = path.Dir(dir)
+	}
+}
+
+// proxyBundler forwards a request to the bundler's dev server at URL path
+// p. When onMissing is set, a 404 from the bundler calls it instead.
+func (s *devServer) proxyBundler(w http.ResponseWriter, r *http.Request, p string, onMissing func()) {
+	proxy := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			// SetURL also sends the bundler's own Host, which Vite checks.
+			pr.SetURL(s.bundler)
+			if p != pr.In.URL.Path {
+				pr.Out.URL.Path, pr.Out.URL.RawPath = p, ""
+			}
+		},
+		ModifyResponse: func(resp *http.Response) error {
+			if resp.StatusCode == http.StatusNotFound && onMissing != nil {
+				resp.Body.Close()
+				return errUnmatched
+			}
+			return injectReload(resp)
+		},
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			if errors.Is(err, errUnmatched) {
+				onMissing()
+				return
+			}
+			http.Error(w, "dope dev: web/ dev server: "+err.Error(), http.StatusBadGateway)
 		},
 	}
 	proxy.ServeHTTP(w, r)
@@ -424,6 +604,10 @@ func snapshot(roots []string, appDir string) map[string]fileStamp {
 			if d.IsDir() {
 				if path != root && (strings.HasPrefix(name, ".") || name == "gen" || name == "ard-out" ||
 					name == "node_modules" || name == "bin") {
+					return filepath.SkipDir
+				}
+				// A frontend is watched by its bundler.
+				if path == filepath.Join(appDir, "web") && findFrontend(appDir) != nil {
 					return filepath.SkipDir
 				}
 				// Nested packages (other examples, the app inside a
