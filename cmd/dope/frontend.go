@@ -114,7 +114,12 @@ func (f *frontend) install(out io.Writer) error {
 		cmd.Dir = f.dir
 		cmd.Stdout = out
 		cmd.Stderr = out
-		if err := cmd.Run(); err != nil {
+		release, err := startOwned(cmd)
+		if err == nil {
+			err = cmd.Wait()
+			release()
+		}
+		if err != nil {
 			return fmt.Errorf("%s install in web/: %w", f.pm, err)
 		}
 	}
@@ -180,13 +185,15 @@ func (f *frontend) serve() (port int, stop func(), err error) {
 	}
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil {
+	release, err := startOwned(cmd)
+	if err != nil {
 		return 0, nil, err
 	}
 	exited := make(chan struct{})
 	var exitErr error
 	go func() {
 		exitErr = cmd.Wait()
+		release()
 		close(exited)
 	}()
 	stop = func() {

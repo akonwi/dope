@@ -107,6 +107,10 @@ Builds the app, runs it, and serves it through a proxy on `--port` (default
   and edits under `web/` are its hot updates. See
   [frontends](frontend.md#development).
 
+The app and Vite stop with `dope dev`, even when it is killed with SIGKILL
+or crashes. On macOS a second `dope` process, a watchdog, stops them in
+that case; it exits with `dope dev`.
+
 The proxy listens on `--host`, `127.0.0.1` by default. Build-error pages show
 source, so pass `--host 0.0.0.0` (or an interface's address) only on a
 network you trust. The app behind the proxy always listens on `127.0.0.1`, on

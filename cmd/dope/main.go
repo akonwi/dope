@@ -43,6 +43,10 @@ const usage = `usage:
   dope version`
 
 func main() {
+	if os.Getenv(watchdogEnv) == "1" {
+		runWatchdog()
+		return
+	}
 	if err := run(os.Args[1:]); err != nil {
 		if !diagnostics.IsAlreadyReported(err) {
 			fmt.Fprintln(os.Stderr, "dope:", err)

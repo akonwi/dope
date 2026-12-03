@@ -215,6 +215,16 @@ glue is involved: Ard's channels and `select` are enough.
   Held requests are released when it is ready, or after 30 seconds.
 - **Errors.** A failed build is kept as an error page, served for every
   request until the next good build.
+- **Children.** On a normal exit `dope dev` sends SIGTERM to the app and the
+  frontend's runner, and SIGKILL after 2 seconds. If dope itself is killed
+  or crashes, they get SIGTERM anyway (`startOwned`; `dope export`'s app and
+  the `web/` install too). On Linux that's `Pdeathsig`, set from a thread
+  locked for dope's lifetime, since it fires when the starting thread exits.
+  Elsewhere on Unix it's a watchdog: dope started again with
+  `DOPE_WATCHDOG=1`, which reads `+PID`/`-PID` lines from a pipe only dope
+  holds, and when the pipe closes sends SIGTERM to the PIDs still listed,
+  then SIGKILL after 2 seconds. bun runs Vite without sub-processes, so only
+  the direct children are signalled.
 - **Reloads.** Full HTML pages get an inline script that listens on
   `/_dope/dev/events`. Datastar requests, and compressed responses, are left
   alone.

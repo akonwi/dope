@@ -192,13 +192,15 @@ func (s *devServer) startChildEnv(binary string, port int, env ...string) error 
 	cmd.Env = append(append(os.Environ(), "PORT="+strconv.Itoa(port), "HOST=127.0.0.1"), env...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil {
+	release, err := startOwned(cmd)
+	if err != nil {
 		return err
 	}
 	exited := make(chan struct{})
 	var exitErr error
 	go func() {
 		exitErr = cmd.Wait()
+		release()
 		close(exited)
 		if s.isChild(cmd) {
 			fmt.Printf("dope dev: app exited: %v\n", exitErr)
