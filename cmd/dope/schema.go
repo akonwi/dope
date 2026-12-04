@@ -53,10 +53,12 @@ func schemaType(m *model, s *rpcargs.Schema, id air.TypeID) rpcargs.Type {
 		return rpcargs.Type{Kind: rpcargs.KindStr}
 	case air.TypeByte:
 		return rpcargs.Type{Kind: rpcargs.KindByte}
+	case air.TypeScalar:
+		return rpcargs.Type{Kind: scalarKinds[t.Name]}
 	case air.TypeAny:
 		return rpcargs.Type{Kind: rpcargs.KindAny}
 	case air.TypeList:
-		if m.T(t.Elem).Kind == air.TypeByte {
+		if m.isBytes(t) {
 			return rpcargs.Type{Kind: rpcargs.KindBytes}
 		}
 		elem := schemaType(m, s, t.Elem)

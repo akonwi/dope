@@ -129,6 +129,8 @@ func (g *ardGen) typeExpr(id air.TypeID) string {
 		return "Str"
 	case air.TypeByte:
 		return "Byte"
+	case air.TypeScalar:
+		return t.Name
 	case air.TypeAny:
 		return "Any"
 	case air.TypeList:

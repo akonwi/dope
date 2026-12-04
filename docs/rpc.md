@@ -210,10 +210,11 @@ example the signed-in user set by middleware (see
 | Ard | JSON | TypeScript |
 |---|---|---|
 | `Int`, `Float64` | number | `number` |
+| `Int8`, `Int16`, `Int32`, `Int64`, `Uint`, `Uint8`, `Uint16`, `Uint32`, `Uint64`, `Float32` | number | `number` |
 | `Str`, `Bool` | string, boolean | `string`, `boolean` |
 | `[T]` | array | `T[]` |
 | `[Str: V]`, `[Int: V]` | object | `Record<string, V>` |
-| `[Byte]` | base64 string | `string` |
+| `[Byte]`, `[Uint8]` | base64 string | `string` |
 | `Any` | any JSON value | `unknown` |
 | `T?` | value or `null` | `T \| null` |
 | `#json(omit: none)` field | absent when none | `field?: T` |
@@ -230,6 +231,15 @@ example the signed-in user set by middleware (see
 - **`#json`** field attributes rename fields (`#json(name: "displayName")`),
   leave out absent optional fields (`#json(omit: none)`), or skip them
   (`#json(skip: true)`), and the client's types follow.
+- **Fixed-width numbers**, which Ard has for Go interop (a file's `Int64`
+  size from `os.FileInfo`, say), are JSON numbers like `Int`. As arguments
+  they're checked against their width: `Int8` takes -128 to 127, `Uint`
+  takes no negatives, and integer types take no fractions. `Uintptr` can't
+  cross the wire.
+- **Large integers.** A JavaScript `number` holds integers exactly only up
+  to 2^53 (`Number.MAX_SAFE_INTEGER`, 9007199254740991). `Int`, `Int64`,
+  `Uint` and `Uint64` values beyond that, such as random 64-bit IDs, lose
+  precision in the browser and come back changed. Send such values as `Str`.
 - Map keys must be `Str` or `Int`. Private structs and enums, functions, and
   other types that can't round-trip through JSON are rejected by `dope gen`.
 

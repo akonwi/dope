@@ -6,6 +6,7 @@ import (
 
 	"github.com/akonwi/ard/compiler/air"
 	"github.com/akonwi/ard/compiler/checker"
+	"github.com/akonwi/dope/ffi/rpcargs"
 )
 
 // A procedure is one public function in an rpc module.
@@ -243,6 +244,11 @@ func (m *model) checkWireSeen(id air.TypeID, input bool, seen map[air.TypeID]boo
 	switch t.Kind {
 	case air.TypeInt, air.TypeFloat64, air.TypeBool, air.TypeStr, air.TypeByte:
 		return nil
+	case air.TypeScalar:
+		if _, ok := scalarKinds[t.Name]; !ok {
+			return fmt.Errorf("type %q cannot be sent as JSON", t.Name)
+		}
+		return nil
 	case air.TypeList:
 		return m.checkWireSeen(t.Elem, input, seen)
 	case air.TypeMaybe:
@@ -282,6 +288,30 @@ func (m *model) checkWireSeen(id air.TypeID, input bool, seen map[air.TypeID]boo
 	default:
 		return fmt.Errorf("type %q cannot be sent as JSON", t.Name)
 	}
+}
+
+// scalarKinds maps the fixed-width numbers Ard has for Go interop (AIR's
+// scalar types) to their kinds in the rpc schema. They cross the wire as
+// JSON numbers, like Int and Float64. Uintptr, a Go pointer as an integer,
+// does not.
+var scalarKinds = map[string]string{
+	"Int8":    rpcargs.KindInt8,
+	"Int16":   rpcargs.KindInt16,
+	"Int32":   rpcargs.KindInt32,
+	"Int64":   rpcargs.KindInt64,
+	"Uint":    rpcargs.KindUint,
+	"Uint8":   rpcargs.KindUint8,
+	"Uint16":  rpcargs.KindUint16,
+	"Uint32":  rpcargs.KindUint32,
+	"Uint64":  rpcargs.KindUint64,
+	"Float32": rpcargs.KindFloat32,
+}
+
+// isBytes reports whether a list holds bytes, which Go's encoding/json
+// sends as one base64 string: [Byte], or [Uint8], the same Go type.
+func (m *model) isBytes(list air.TypeInfo) bool {
+	elem := m.T(list.Elem)
+	return elem.Kind == air.TypeByte || elem.Kind == air.TypeScalar && elem.Name == "Uint8"
 }
 
 // namedTypes returns every struct and enum reachable from the

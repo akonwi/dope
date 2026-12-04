@@ -161,3 +161,75 @@ fn label() Label { 1 }
 		t.Errorf("got:\n%v\nwant:\n%s", err, want)
 	}
 }
+
+// The fixed-width numbers Ard has for Go interop cross the wire as JSON
+// numbers, checked against their widths.
+func TestFixedWidthNumbers(t *testing.T) {
+	a, m := loadTestApp(t, `
+struct File {
+  size: Int64,
+  mode: Uint32,
+  offset: Int32?,
+  flags: [Uint16],
+  scale: Float32,
+  raw: [Uint8],
+  totals: [Str: Uint64],
+}
+
+fn stat(size: Int64, small: Int8, wide: Int16, count: Uint, tiny: Uint8, mask: Uint64?, like: File) File { like }
+fn total(files: [File]) Int64 { Int64::from(0) }
+`)
+	ard, dts := generated(t, a, m)
+	contains(t, "gen/rpc.ard", ard,
+		"  size: Int64?,\n",
+		"  small: Int8?,\n",
+		"  count: Uint?,\n",
+		"  mask: Uint64?,\n",
+	)
+	contains(t, "rpc.d.ts", dts,
+		"export interface File {\n  flags: number[];\n  mode: number;\n  offset: number | null;\n  raw: string /* base64 */;\n  scale: number;\n  size: number;\n  totals: Record<string, number>;\n}\n",
+		"stat(args: { size: number; small: number; wide: number; count: number; tiny: number; mask?: number | null; like: File }, options?: CallOptions): Promise<File>;",
+		"total(args: { files: File[] }, options?: CallOptions): Promise<number>;",
+	)
+
+	raw := schemaJSON(m)
+	file := `{"size": 1, "mode": 0, "flags": [], "scale": 1, "raw": "", "totals": {}}`
+	ok := `{"size": 9007199254740993, "small": -128, "wide": 300, "count": 18446744073709551615, "tiny": 255, "mask": null, "like": ` + file + `}`
+	if _, err := rpcargs.Check([]byte(ok), raw, "orders.stat"); err != nil {
+		t.Error(err)
+	}
+	for body, want := range map[string]string{
+		`{"size": 1.5, "small": 0, "wide": 0, "count": 0, "tiny": 0, "like": {}}`:                 "size: expected Int64, got 1.5",
+		`{"size": 9223372036854775808, "small": 0, "wide": 0, "count": 0, "tiny": 0, "like": {}}`: "size: expected Int64, got 9223372036854775808",
+		`{"size": 0, "small": 128, "wide": 0, "count": 0, "tiny": 0, "like": {}}`:                 "small: expected Int8, got 128",
+		`{"size": 0, "small": 0, "wide": 0, "count": -1, "tiny": 0, "like": {}}`:                  "count: expected Uint, got -1",
+		`{"size": 0, "small": 0, "wide": 0, "count": 0, "tiny": 256}`:                             "tiny: expected Uint8, got 256",
+		`{"size": 0, "small": 0, "wide": 0, "count": 0, "tiny": 0, "mask": -1, "like": {}}`:       "mask: expected Uint64, got -1",
+		`{"size": "1", "small": 0, "wide": 0, "count": 0, "tiny": 0, "like": {}}`:                 "size: expected Int64, got string",
+	} {
+		if _, err := rpcargs.Check([]byte(body), raw, "orders.stat"); err == nil || err.Error() != want {
+			t.Errorf("%s: got %v, want %s", body, err, want)
+		}
+	}
+	file = `{"size": 1, "mode": 0, "flags": [65536], "scale": 1, "raw": "", "totals": {}}`
+	if _, err := rpcargs.Check([]byte(`{"files": [`+file+`]}`), raw, "orders.total"); err == nil || err.Error() != "files[0].flags[0]: expected Uint16, got 65536" {
+		t.Errorf("a field's width is checked: %v", err)
+	}
+	file = `{"size": 1, "mode": 0, "flags": [], "scale": 3.5e38, "raw": "", "totals": {}}`
+	if _, err := rpcargs.Check([]byte(`{"files": [`+file+`]}`), raw, "orders.total"); err == nil || err.Error() != "files[0].scale: expected Float32, got 3.5e38" {
+		t.Errorf("Float32's range is checked: %v", err)
+	}
+	file = `{"size": 1, "mode": 0, "flags": [], "scale": 1, "raw": [1], "totals": {}}`
+	if _, err := rpcargs.Check([]byte(`{"files": [`+file+`]}`), raw, "orders.total"); err == nil || !strings.Contains(err.Error(), "files[0].raw: expected [Byte]") {
+		t.Errorf("[Uint8] is a base64 string, like [Byte]: %v", err)
+	}
+}
+
+func TestUintptrIsRejected(t *testing.T) {
+	_, _, err := loadTestFiles(t, map[string]string{"app/rpc/orders.ard": `
+fn address(at: Uintptr) Int { 1 }
+`})
+	if want := `shop/rpc/orders::address: parameter at: type "Uintptr" cannot be sent as JSON`; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("got %v, want %s", err, want)
+	}
+}

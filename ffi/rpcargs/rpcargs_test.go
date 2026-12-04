@@ -20,6 +20,18 @@ var testSchema = Schema{
 		"todos.toggle": {{Name: "id", Type: prim(KindInt)}},
 		"todos.search": {{Name: "query", Type: maybe(prim(KindStr))}, {Name: "limit", Type: maybe(prim(KindInt))}},
 		"todos.list":   {},
+		"todos.sized": {
+			{Name: "i8", Type: maybe(prim(KindInt8))},
+			{Name: "i16", Type: maybe(prim(KindInt16))},
+			{Name: "i32", Type: maybe(prim(KindInt32))},
+			{Name: "i64", Type: maybe(prim(KindInt64))},
+			{Name: "u", Type: maybe(prim(KindUint))},
+			{Name: "u8", Type: maybe(prim(KindUint8))},
+			{Name: "u16", Type: maybe(prim(KindUint16))},
+			{Name: "u32", Type: maybe(prim(KindUint32))},
+			{Name: "u64", Type: maybe(listOf(prim(KindUint64)))},
+			{Name: "f32", Type: maybe(prim(KindFloat32))},
+		},
 		"todos.bulk": {
 			{Name: "todos", Type: listOf(ref("m::NewTodo"))},
 			{Name: "counts", Type: maybe(mapOf(prim(KindInt)))},
@@ -76,6 +88,27 @@ func TestCheck(t *testing.T) {
 		{"todos.bulk", `{"todos": [], "counts": {"a": 1}, "by_id": {"7": 1}, "blob": "aGk=", "small": 255,
 			"ratio": 1.5e3, "flag": true, "extra": {"any": [1, {"x": null}]}, "status": 418,
 			"tree": {"value": 1, "children": [{"value": 2, "children": []}]}}`, "", ""},
+
+		{"todos.sized", `{"i8": -128, "i16": 32767, "i32": -2147483648, "i64": 9223372036854775807, "u": 18446744073709551615,
+			"u8": 255, "u16": 65535, "u32": 4294967295, "u64": [0, 18446744073709551615], "f32": 3.4e38}`, "", ""},
+		{"todos.sized", `{"i64": -9223372036854775808, "f32": -1.5}`, "", ""},
+
+		// fixed-width numbers must fit
+		{"todos.sized", `{"i8": 128}`, "i8: expected Int8, got 128", "i8"},
+		{"todos.sized", `{"i16": -32769}`, "i16: expected Int16, got -32769", "i16"},
+		{"todos.sized", `{"i32": 2147483648}`, "i32: expected Int32, got 2147483648", "i32"},
+		{"todos.sized", `{"i64": 9223372036854775808}`, "i64: expected Int64, got 9223372036854775808", "i64"},
+		{"todos.sized", `{"i64": 1.5}`, "i64: expected Int64, got 1.5", "i64"},
+		{"todos.sized", `{"i64": 1e3}`, "i64: expected Int64, got 1e3", "i64"},
+		{"todos.sized", `{"i64": "1"}`, "i64: expected Int64, got string", "i64"},
+		{"todos.sized", `{"u": -1}`, "u: expected Uint, got -1", "u"},
+		{"todos.sized", `{"u8": 256}`, "u8: expected Uint8, got 256", "u8"},
+		{"todos.sized", `{"u16": 65536}`, "u16: expected Uint16, got 65536", "u16"},
+		{"todos.sized", `{"u32": 4294967296}`, "u32: expected Uint32, got 4294967296", "u32"},
+		{"todos.sized", `{"u64": [1, 18446744073709551616]}`, "u64[1]: expected Uint64, got 18446744073709551616", "u64[1]"},
+		{"todos.sized", `{"u64": [1, "2"]}`, "u64[1]: expected Uint64, got string", "u64[1]"},
+		{"todos.sized", `{"f32": 3.5e38}`, "f32: expected Float32, got 3.5e38", "f32"},
+		{"todos.sized", `{"f32": true}`, "f32: expected Float32, got boolean", "f32"},
 
 		// malformed
 		{"todos.toggle", `{bad`, "malformed JSON: invalid character 'b' looking for beginning of object key string", ""},

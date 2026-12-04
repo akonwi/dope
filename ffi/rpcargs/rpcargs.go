@@ -256,19 +256,21 @@ func (w *walker) value(t Type, path string, tok json.Token) error {
 		return w.value(*t.Elem, path, tok)
 	case KindAny:
 		return w.any(path, tok)
-	case KindInt, KindByte, KindFloat:
+	case KindInt, KindByte, KindFloat, KindInt8, KindInt16, KindInt32, KindInt64,
+		KindUint, KindUint8, KindUint16, KindUint32, KindUint64, KindFloat32:
 		n, ok := tok.(json.Number)
 		if !ok {
 			return mismatch()
 		}
+		width := numbers[t.Kind]
 		var err error
-		switch t.Kind {
-		case KindInt:
-			_, err = strconv.ParseInt(string(n), 10, 64)
-		case KindByte:
-			_, err = strconv.ParseUint(string(n), 10, 8)
+		switch {
+		case width.float:
+			_, err = strconv.ParseFloat(string(n), width.bits)
+		case width.unsigned:
+			_, err = strconv.ParseUint(string(n), 10, width.bits)
 		default:
-			_, err = strconv.ParseFloat(string(n), 64)
+			_, err = strconv.ParseInt(string(n), 10, width.bits)
 		}
 		if err != nil {
 			return mismatch()
@@ -434,6 +436,30 @@ func (w *walker) any(path string, tok json.Token) error {
 	return nil
 }
 
+// numbers gives each numeric kind's Ard name and what its Go type holds.
+// Int and Uint are Go's int and uint, checked as 64-bit like they are on
+// 64-bit platforms.
+var numbers = map[string]struct {
+	name     string
+	bits     int
+	unsigned bool
+	float    bool
+}{
+	KindInt:     {name: "Int", bits: 64},
+	KindInt8:    {name: "Int8", bits: 8},
+	KindInt16:   {name: "Int16", bits: 16},
+	KindInt32:   {name: "Int32", bits: 32},
+	KindInt64:   {name: "Int64", bits: 64},
+	KindUint:    {name: "Uint", bits: 64, unsigned: true},
+	KindByte:    {name: "Byte", bits: 8, unsigned: true},
+	KindUint8:   {name: "Uint8", bits: 8, unsigned: true},
+	KindUint16:  {name: "Uint16", bits: 16, unsigned: true},
+	KindUint32:  {name: "Uint32", bits: 32, unsigned: true},
+	KindUint64:  {name: "Uint64", bits: 64, unsigned: true},
+	KindFloat:   {name: "Float64", bits: 64, float: true},
+	KindFloat32: {name: "Float32", bits: 32, float: true},
+}
+
 func member(path, key string) string {
 	for i, r := range key {
 		if !(r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || i > 0 && r >= '0' && r <= '9') {
@@ -449,9 +475,10 @@ func member(path, key string) string {
 // numeric reports whether a mismatch for t should show a number's value
 // rather than just "number": the value is then what is wrong.
 func (w *walker) numeric(t Type) bool {
-	switch t.Kind {
-	case KindInt, KindByte, KindFloat:
+	if _, ok := numbers[t.Kind]; ok {
 		return true
+	}
+	switch t.Kind {
 	case KindRef:
 		return w.schema.Types[t.Ref].Enum
 	}
@@ -475,17 +502,14 @@ func (w *walker) expected(t Type) string {
 
 // typeName renders t in Ard syntax.
 func (w *walker) typeName(t Type) string {
+	if number, ok := numbers[t.Kind]; ok {
+		return number.name
+	}
 	switch t.Kind {
-	case KindInt:
-		return "Int"
-	case KindFloat:
-		return "Float64"
 	case KindBool:
 		return "Bool"
 	case KindStr:
 		return "Str"
-	case KindByte:
-		return "Byte"
 	case KindBytes:
 		return "[Byte]"
 	case KindAny:

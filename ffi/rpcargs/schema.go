@@ -33,12 +33,24 @@ const (
 	KindBool  = "bool"
 	KindStr   = "str"
 	KindByte  = "byte"
-	KindBytes = "bytes" // [Byte]: a base64 string, as encoding/json sends []byte
-	KindAny   = "any"
-	KindList  = "list"
-	KindMap   = "map"
-	KindMaybe = "maybe"
-	KindRef   = "ref" // a struct or enum in Schema.Types
+	// Fixed-width numbers, which Ard has for Go interop. Each must fit its
+	// width; integer kinds take only integers.
+	KindInt8    = "int8"
+	KindInt16   = "int16"
+	KindInt32   = "int32"
+	KindInt64   = "int64"
+	KindUint    = "uint"
+	KindUint8   = "uint8"
+	KindUint16  = "uint16"
+	KindUint32  = "uint32"
+	KindUint64  = "uint64"
+	KindFloat32 = "float32"
+	KindBytes   = "bytes" // [Byte]: a base64 string, as encoding/json sends []byte
+	KindAny     = "any"
+	KindList    = "list"
+	KindMap     = "map"
+	KindMaybe   = "maybe"
+	KindRef     = "ref" // a struct or enum in Schema.Types
 )
 
 // Type is an Ard type expression.

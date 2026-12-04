@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. Amended by [0018](./0018-send-fixed-width-numbers-as-json-numbers.md), which adds Ard's fixed-width numbers (`Int64` and others) as JSON numbers.
 
 ## Context
 

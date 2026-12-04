@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. Amended by [0018](./0018-send-fixed-width-numbers-as-json-numbers.md), which checks fixed-width numbers against their widths.
 
 ## Context
 

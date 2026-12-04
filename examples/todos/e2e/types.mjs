@@ -1,5 +1,6 @@
-// RPC types beyond plain structs (rpc/shapes.ard): generic structs and
-// types from a dependency package (geometry) as parameters and results.
+// RPC types beyond plain structs (rpc/shapes.ard): generic structs, types
+// from a dependency package (geometry), and fixed-width numbers as
+// parameters and results.
 // Exact JSON over HTTP (struct fields come in name order), then the
 // generated client.
 import { chromium } from "playwright";
@@ -35,6 +36,14 @@ const cases = [
   ["dependency types as parameters", "shapes.offset", `{"point":{"x":1,"y":3},"unit":1}`, 200, `{"ok":1}`],
   ["dependency struct: missing field", "shapes.offset", `{"point":{"x":1},"unit":0}`, 400, rejected("point.y: missing field", "point.y")],
   ["dependency enum out of range", "shapes.offset", `{"point":{"x":1,"y":3},"unit":2}`, 400, rejected("unit: expected Unit (0 or 1), got 2", "unit")],
+  // Fixed-width numbers: JSON numbers, each checked against its width.
+  ["Int64 beyond Int32", "shapes.usage", `{"per_copy":{"bytes":3000000000,"files":2},"copies":4}`, 200, `{"ok":{"bytes":12000000000,"files":8}}`],
+  ["Int32 out of range", "shapes.usage", `{"per_copy":{"bytes":1,"files":2147483648},"copies":1}`, 400,
+    rejected("per_copy.files: expected Int32, got 2147483648", "per_copy.files")],
+  ["Int64 not an integer", "shapes.usage", `{"per_copy":{"bytes":1.5,"files":1},"copies":1}`, 400,
+    rejected("per_copy.bytes: expected Int64, got 1.5", "per_copy.bytes")],
+  ["Int64 out of range", "shapes.usage", `{"per_copy":{"bytes":9223372036854775808,"files":1},"copies":1}`, 400,
+    rejected("per_copy.bytes: expected Int64, got 9223372036854775808", "per_copy.bytes")],
 ];
 for (const [label, route, body, status, want] of cases) expect(label, await post(route, body), status, want);
 
@@ -49,12 +58,14 @@ try {
     const kinds = first.items.map((shape) => `${shape.kind === Kind.circle ? "circle" : "square"} ${shape.size}`);
     const scaled = await shapes.scale({ shapes: { items: [{ kind: Kind.square, at: { x: 0, y: 0 }, size: 1 }], next: null }, factor: 2 });
     const offset = await shapes.offset({ point: { x: 2, y: 2 }, unit: Unit.mm });
-    return { kinds, next: first.next, scaled, offset };
+    const usage = await shapes.usage({ per_copy: { bytes: 3_000_000_000, files: 2 }, copies: 4 });
+    return { kinds, next: first.next, scaled, offset, usage };
   });
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check("client: generic page", same(result.kinds, ["circle 1", "square 3", "circle 0.5"]) && result.next === null, JSON.stringify(result));
   check("client: generic parameter", same(result.scaled, { items: [{ at: { x: 0, y: 0 }, kind: 1, size: 2 }], next: null }), JSON.stringify(result.scaled));
   check("client: dependency enum const", result.offset === 1, String(result.offset));
+  check("client: fixed-width numbers", same(result.usage, { bytes: 12_000_000_000, files: 8 }), JSON.stringify(result.usage));
 } finally {
   await browser.close();
 }

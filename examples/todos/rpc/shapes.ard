@@ -1,5 +1,5 @@
-// Shapes on a plane: generic structs and types from a dependency package
-// (geometry) as parameters and results.
+// Shapes on a plane: generic structs, types from a dependency package
+// (geometry), and fixed-width numbers as parameters and results.
 use geometry
 use geometry/units
 
@@ -84,4 +84,17 @@ fn offset(point: geometry::Point, unit: units::Unit) Float64 {
     units::Unit::mm => 0.25,
   }
   (point.x + point.y) * scale
+}
+
+// Go APIs size files in Int64 (os.FileInfo's Size), and Ard's fixed-width
+// numbers cross the wire as JSON numbers like Int, each checked against its
+// width.
+struct Usage {
+  bytes: Int64,
+  files: Int32,
+}
+
+// The storage a drawing takes when saved `copies` times.
+fn usage(per_copy: Usage, copies: Int32) Usage {
+  Usage{bytes: per_copy.bytes * Int64::from(copies), files: per_copy.files * copies}
 }

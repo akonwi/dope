@@ -112,6 +112,8 @@ fn main() {
 - Ard unions can't be RPC parameters or results. Use a struct with a kind
   field (an enum) instead.
 - Enums cross the wire as their integer discriminants, not by name.
+- Numbers cross the wire as JSON numbers, so integers beyond 2^53 lose
+  precision in the browser. Send 64-bit IDs as `Str`.
 - `live::Hub` broadcasts within one process. Several instances of an app
   don't see each other's publishes.
 

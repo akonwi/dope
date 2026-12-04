@@ -253,7 +253,8 @@ func (g *tsGen) expr(id air.TypeID) string {
 	}
 	t := g.m.T(id)
 	switch t.Kind {
-	case air.TypeInt, air.TypeFloat64, air.TypeByte:
+	case air.TypeInt, air.TypeFloat64, air.TypeByte, air.TypeScalar:
+		// Integers beyond 2^53 lose precision in a JavaScript number.
 		return "number"
 	case air.TypeBool:
 		return "boolean"
@@ -262,7 +263,7 @@ func (g *tsGen) expr(id air.TypeID) string {
 	case air.TypeAny:
 		return "unknown"
 	case air.TypeList:
-		if g.m.T(t.Elem).Kind == air.TypeByte {
+		if g.m.isBytes(t) {
 			return "string /* base64 */"
 		}
 		return wrapArray(g.expr(t.Elem))

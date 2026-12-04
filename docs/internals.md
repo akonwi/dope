@@ -173,6 +173,10 @@ the argument struct can't hold after passing the check) means `gen/` is out
 of date, and panics.
 
 Enums from Go packages are marked open in the schema and accept any integer.
+Ard's fixed-width numbers (AIR's scalar types, such as `Int64` and
+`Uint8`) each have a schema kind, checked with `strconv` at the type's width
+([ADR 0018](adrs/0018-send-fixed-width-numbers-as-json-numbers.md)); `Int`
+and `Uint` are checked as 64-bit.
 
 ## Wire encoding
 
@@ -381,3 +385,4 @@ Lasting decisions are recorded in [docs/adrs](adrs/):
 - [0015: Leave Markdown to Apps](adrs/0015-leave-markdown-to-apps.md)
 - [0016: Call RPC Across Origins with Dram's CORS](adrs/0016-call-rpc-across-origins-with-drams-cors.md)
 - [0017: Bundle Frontends with Vite, Managed by dope](adrs/0017-bundle-frontends-with-vite-managed-by-dope.md)
+- [0018: Send Fixed-Width Numbers as JSON Numbers](adrs/0018-send-fixed-width-numbers-as-json-numbers.md)
