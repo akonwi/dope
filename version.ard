@@ -1,4 +1,4 @@
 // The dope version. The dope library and the `dope` CLI are released
 // together under this one version, and the CLI refuses to work on an app
 // whose dope library has a different one.
-let current = "0.3.0"
+let current = "0.4.0"
