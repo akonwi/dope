@@ -160,6 +160,11 @@ Ard types:
 ```
 
 `dope build examples/notes` type-checks the notes frontend (`web/`) itself.
+The Go test of that check (`TestTypeCheckFollowsProjectReferences`) needs a
+`typescript` package: it uses `examples/notes/web/node_modules/typescript`
+once the notes example is installed, or `$DOPE_TEST_TYPESCRIPT`, and skips
+otherwise. `TestTypeCheckCompositeOutFile` runs only with a TypeScript 5.x
+package, since later versions removed `outFile`.
 
 ## Formatting
 

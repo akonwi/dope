@@ -161,9 +161,16 @@ dope build          # ./myapp
 
 1. `dope gen`;
 2. the package install, when `web/node_modules` is missing;
-3. `tsc --noEmit -p tsconfig.json` in `web/`, when `web/tsconfig.json` exists.
-   Vite strips types without checking them, so this is what fails the build on
-   a type error. `typescript` must be in `web/package.json`;
+3. `tsc` in `web/`, when `web/tsconfig.json` exists. Vite strips types
+   without checking them, so this is what fails the build on a type error.
+   `typescript` must be in `web/package.json`. A plain `tsconfig.json` is
+   checked with `tsc --noEmit -p tsconfig.json`. One with `references`, like
+   the solution-style `tsconfig.json` of Vite's templates (`"files": []` and
+   references to `tsconfig.app.json` and `tsconfig.node.json`), is checked
+   in build mode (`tsc -b`), which checks every referenced project. Either
+   way the check writes nothing beside your sources: build mode's
+   `.tsbuildinfo` files, and the declarations composite projects emit for
+   the projects that reference them, go to `web/node_modules/.dope/tsc/`;
 4. Vite's build, into `web/dist`, with `public/` copied in;
 5. `ard build`, which embeds `web/dist`.
 

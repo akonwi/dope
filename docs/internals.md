@@ -253,7 +253,17 @@ configuration
   `mergeConfig`. `mergeConfig` concatenates arrays, so the pages are set
   again after the merge. `check` runs the `tsc` that `web/` resolves with
   the runner's own runtime (`process.execPath`), so no `node` is needed
-  under bun.
+  under bun. It reads `web/tsconfig.json` with `tsc --showConfig`; without
+  `references` it runs `tsc --noEmit -p`, which on a solution-style config
+  (`"files": []`) would check nothing. With them it writes a wrapper config
+  for each project in the reference graph to `node_modules/.dope/tsc/` and
+  runs `tsc -b` on the root's wrapper. A wrapper `extends` its project, lists
+  the files `--showConfig` resolved for it (as absolute paths, since `include`
+  would resolve from the wrapper's folder), points its references at the
+  other wrappers, and moves the `.tsbuildinfo` into the scratch folder. A
+  composite project emits declarations only, into the scratch folder (its
+  `rootDir` pinned to its own folder, or its `outFile` moved there), because
+  projects that reference it read them; any other project gets `noEmit`.
 - **Runtime and installs.** `packageManager` reads `web/`'s lockfile, else
   picks bun when installed, else npm; the install runs only without
   `node_modules`. The runner runs under bun for bun projects and node

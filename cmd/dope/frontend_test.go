@@ -1,12 +1,15 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -247,5 +250,172 @@ func TestDevPageFolders(t *testing.T) {
 	}
 	if got, ok := s.nearestPage("/dist/x"); !ok || got != "/" {
 		t.Errorf("nearestPage under dist: %q %v", got, ok)
+	}
+}
+
+// typescriptForTest finds an installed typescript package for the
+// type-check tests: $DOPE_TEST_TYPESCRIPT, or the notes example's.
+func typescriptForTest(t *testing.T) string {
+	t.Helper()
+	candidates := []string{os.Getenv("DOPE_TEST_TYPESCRIPT"), filepath.Join("..", "..", "examples", "notes", "web", "node_modules", "typescript")}
+	for _, dir := range candidates {
+		if dir == "" {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, "package.json")); err == nil {
+			abs, err := filepath.Abs(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return abs
+		}
+	}
+	t.Skip("no typescript package: set DOPE_TEST_TYPESCRIPT or install examples/notes/web")
+	return ""
+}
+
+// Vite's templates write a solution-style tsconfig.json, with no files of
+// its own and references to tsconfig.app.json and tsconfig.node.json. The
+// check builds the references, and writes nothing outside node_modules.
+func TestTypeCheckFollowsProjectReferences(t *testing.T) {
+	typescript := typescriptForTest(t)
+	app := t.TempDir()
+	web := filepath.Join(app, "web")
+	write := func(name, content string) {
+		t.Helper()
+		path := filepath.Join(web, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("package.json", `{"devDependencies": {"typescript": "*"}}`)
+	write("tsconfig.json", `{
+  "files": [],
+  "references": [{ "path": "./tsconfig.app.json" }, { "path": "./tsconfig.node.json" }]
+}`)
+	// No noEmit or tsBuildInfoFile here: the check must not write .js or
+	// .tsbuildinfo files beside the sources.
+	write("tsconfig.app.json", `{
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    /* Vite's templates have comments and trailing commas. */
+    "skipLibCheck": true,
+  },
+  "include": ["src"]
+}`)
+	write("tsconfig.node.json", `{
+  "compilerOptions": { "module": "esnext", "moduleResolution": "bundler", "noEmit": true, "strict": true },
+  "include": ["bundle.config.ts"]
+}`)
+	write("bundle.config.ts", "export default {};\n")
+	write("src/main.ts", "export const count: number = \"three\";\n")
+	if err := os.MkdirAll(filepath.Join(web, "node_modules"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(typescript, filepath.Join(web, "node_modules", "typescript")); err != nil {
+		t.Fatal(err)
+	}
+	fe := findFrontend(app)
+	if _, err := fe.runtime(exec.LookPath); err != nil {
+		t.Skip(err)
+	}
+	if err := fe.install(io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	sources := func() []string {
+		var files []string
+		filepath.WalkDir(web, func(path string, d fs.DirEntry, err error) error {
+			if d.IsDir() && d.Name() == "node_modules" {
+				return filepath.SkipDir
+			}
+			if !d.IsDir() {
+				rel, _ := filepath.Rel(web, path)
+				files = append(files, filepath.ToSlash(rel))
+			}
+			return nil
+		})
+		return files
+	}
+	before := sources()
+
+	var out strings.Builder
+	if err := fe.run(&out, "type-checking web/", "check", app); err == nil {
+		t.Fatalf("a type error in a referenced project passed the check:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "src/main.ts") || !strings.Contains(out.String(), "TS2322") {
+		t.Errorf("check output doesn't name the error:\n%s", out.String())
+	}
+
+	write("src/main.ts", "export const count: number = 3;\n")
+	out.Reset()
+	if err := fe.run(&out, "type-checking web/", "check", app); err != nil {
+		t.Fatalf("check failed: %v\n%s", err, out.String())
+	}
+	if after := sources(); strings.Join(after, " ") != strings.Join(before, " ") {
+		t.Errorf("the check wrote into web/: %v, was %v", after, before)
+	}
+}
+
+// A referenced composite project may bundle with outFile, which TypeScript
+// 5 has and later versions removed. Its declarations go to the scratch
+// folder too, without outDir, which outFile excludes.
+func TestTypeCheckCompositeOutFile(t *testing.T) {
+	typescript := typescriptForTest(t)
+	raw, err := os.ReadFile(filepath.Join(typescript, "package.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest struct{ Version string }
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(manifest.Version, "5.") {
+		t.Skipf("typescript %s has no outFile; set DOPE_TEST_TYPESCRIPT to a 5.x package", manifest.Version)
+	}
+	app := t.TempDir()
+	web := filepath.Join(app, "web")
+	files := map[string]string{
+		"package.json":         `{"devDependencies": {"typescript": "*"}}`,
+		"tsconfig.json":        `{ "files": [], "references": [{ "path": "./app" }] }`,
+		"shared/tsconfig.json": `{ "compilerOptions": { "composite": true, "module": "amd", "outFile": "../out/shared.js", "strict": true }, "include": ["*.ts"] }`,
+		"app/tsconfig.json":    `{ "compilerOptions": { "noEmit": true, "module": "amd", "strict": true }, "include": ["*.ts"], "references": [{ "path": "../shared" }] }`,
+		"shared/lib.ts":        "const shared: number = 1;\n",
+		"app/main.ts":          "const local: string = shared;\nexport {};\n",
+	}
+	for name, content := range files {
+		path := filepath.Join(web, filepath.FromSlash(name))
+		os.MkdirAll(filepath.Dir(path), 0o755)
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.MkdirAll(filepath.Join(web, "node_modules"), 0o755)
+	if err := os.Symlink(typescript, filepath.Join(web, "node_modules", "typescript")); err != nil {
+		t.Fatal(err)
+	}
+	fe := findFrontend(app)
+	if _, err := fe.runtime(exec.LookPath); err != nil {
+		t.Skip(err)
+	}
+	if err := fe.install(io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := fe.run(&out, "type-checking web/", "check", app); err == nil || !strings.Contains(out.String(), "app/main.ts") || strings.Contains(out.String(), "TS5053") {
+		t.Errorf("want only the type error in app/main.ts, got %v:\n%s", err, out.String())
+	}
+	os.WriteFile(filepath.Join(web, "app", "main.ts"), []byte("const local: number = shared;\nexport {};\n"), 0o644)
+	out.Reset()
+	if err := fe.run(&out, "type-checking web/", "check", app); err != nil {
+		t.Errorf("check failed: %v\n%s", err, out.String())
+	}
+	if _, err := os.Stat(filepath.Join(web, "out")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the outFile was written into web/: %v", err)
 	}
 }

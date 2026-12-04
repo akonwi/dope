@@ -5,7 +5,7 @@
 //
 //   run.mjs dev   <app-dir> <port>   serve web/ on 127.0.0.1:<port>
 //   run.mjs build <app-dir>          build web/ into web/dist
-//   run.mjs check <app-dir>          type-check web/ with tsc --noEmit
+//   run.mjs check <app-dir>          type-check web/ with tsc, emitting nothing
 //
 // Every index.html under web/ is a page, served at its folder's path. The
 // app's public/ is the public directory. Known framework plugins listed in
@@ -33,12 +33,69 @@ if (mode === "check") {
     fail("web/tsconfig.json needs typescript: add it to web/package.json's devDependencies");
   }
   const pkg = JSON.parse(fs.readFileSync(manifest, "utf8"));
-  const bin = typeof pkg.bin === "string" ? pkg.bin : pkg.bin.tsc;
-  const result = spawnSync(process.execPath, [path.join(path.dirname(manifest), bin), "--noEmit", "-p", "tsconfig.json"], {
-    cwd: web,
-    stdio: "inherit",
-  });
-  process.exit(result.status ?? 1);
+  const bin = path.join(path.dirname(manifest), typeof pkg.bin === "string" ? pkg.bin : pkg.bin.tsc);
+  const tsc = (args, options = { stdio: "inherit" }) => spawnSync(process.execPath, [bin, ...args], { cwd: web, ...options });
+  const root = path.join(web, "tsconfig.json");
+  if (!(showConfig(tsc, root).references?.length > 0)) {
+    process.exit(tsc(["--noEmit", "-p", "tsconfig.json"]).status ?? 1);
+  }
+  // A config with project references, like Vite's solution-style
+  // tsconfig.json ("files": [] and references to tsconfig.app.json and
+  // tsconfig.node.json), checks nothing on its own with -p: only build
+  // mode (-b) checks the referenced projects. Build mode writes
+  // .tsbuildinfo files and the outputs of composite projects, which
+  // referencing projects read, so build wrappers of the projects instead,
+  // with everything they would write redirected into node_modules/.dope/tsc.
+  const scratch = path.join(web, "node_modules", ".dope", "tsc");
+  fs.rmSync(scratch, { recursive: true, force: true });
+  fs.mkdirSync(scratch, { recursive: true });
+  const wrappers = new Map();
+  const wrap = (config) => {
+    if (wrappers.has(config)) return wrappers.get(config);
+    const id = String(wrappers.size);
+    const wrapper = path.join(scratch, `${id}.json`);
+    wrappers.set(config, wrapper);
+    const shown = showConfig(tsc, config);
+    const options = shown.compilerOptions ?? {};
+    const dir = path.dirname(config);
+    const own = { incremental: true, tsBuildInfoFile: path.join(scratch, `${id}.tsbuildinfo`) };
+    if (options.composite) {
+      // Referencing projects read its declarations, so it emits them,
+      // and nothing else, out of the app.
+      const out = path.join(scratch, `${id}-out`);
+      Object.assign(own, { noEmit: false, emitDeclarationOnly: true });
+      // outFile (one bundle, for amd or system modules) can't be combined
+      // with outDir or declarationDir.
+      if (options.outFile) own.outFile = path.join(out, path.basename(options.outFile));
+      else Object.assign(own, { outDir: out, declarationDir: out });
+      if (options.rootDir === undefined) own.rootDir = dir;
+    } else {
+      Object.assign(own, { noEmit: true });
+      if (options.emitDeclarationOnly) own.emitDeclarationOnly = false;
+    }
+    const references = (shown.references ?? []).map((reference) => {
+      let target = path.resolve(dir, reference.path);
+      if (fs.statSync(target, { throwIfNoEntry: false })?.isDirectory()) target = path.join(target, "tsconfig.json");
+      return { path: wrap(target) };
+    });
+    // The project's files, as tsc resolved them from its include, files and
+    // exclude: those would otherwise resolve from the wrapper's folder.
+    const files = (shown.files ?? []).map((file) => path.resolve(dir, file));
+    fs.writeFileSync(wrapper, JSON.stringify({ extends: config, compilerOptions: own, files, include: [], references }, null, 2));
+    return wrapper;
+  };
+  process.exit(tsc(["-b", wrap(root)]).status ?? 1);
+}
+
+// The config tsc resolves from a tsconfig file, with its extends applied.
+function showConfig(tsc, config) {
+  const result = tsc(["--showConfig", "-p", config], { encoding: "utf8" });
+  if (result.status !== 0) {
+    process.stdout.write(result.stdout ?? "");
+    process.stderr.write(result.stderr ?? "");
+    process.exit(result.status ?? 1);
+  }
+  return JSON.parse(result.stdout);
 }
 
 const vite = await import("vite");
