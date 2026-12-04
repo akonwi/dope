@@ -159,7 +159,7 @@ func (s *devServer) rebuild() {
 	}
 
 	s.mu.Lock()
-	s.ready = make(chan struct{}) // hold incoming requests during the swap
+	s.holdRequests()
 	s.mu.Unlock()
 	s.stopChild()
 
@@ -180,6 +180,18 @@ func (s *devServer) rebuild() {
 		fmt.Printf("dope dev: ready in %s\n", time.Since(started).Round(time.Millisecond))
 	}
 	s.broadcast("reload")
+}
+
+// holdRequests makes incoming requests wait for the next markReady, as
+// during a swap. Requests already waiting keep waiting on the same channel:
+// while it's still open (the first build), it's kept, not replaced, so they
+// are released with the rest. Callers hold s.mu.
+func (s *devServer) holdRequests() {
+	select {
+	case <-s.ready:
+		s.ready = make(chan struct{})
+	default:
+	}
 }
 
 // markReady releases held requests. Callers hold s.mu.

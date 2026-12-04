@@ -36,6 +36,8 @@ func TestMain(m *testing.M) {
 		helperOwned()
 	case os.Getenv(helperEnv) == "watchdog":
 		helperWatchdog()
+	case os.Getenv(helperEnv) == "app":
+		helperApp()
 	}
 	os.Exit(m.Run())
 }

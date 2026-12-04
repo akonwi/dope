@@ -215,3 +215,29 @@ func TestDevRebuildRediscoversRPCModules(t *testing.T) {
 		t.Errorf("compiled %d times, want 4", built)
 	}
 }
+
+// Requests waiting on an open ready channel (the first build) keep it
+// across holdRequests, and the next markReady releases them. A closed
+// channel is replaced, so requests are held during a later swap.
+func TestDevHoldRequestsKeepsOpenChannel(t *testing.T) {
+	s := &devServer{ready: make(chan struct{})}
+	waiting := s.ready
+	s.holdRequests()
+	if s.ready != waiting {
+		t.Fatal("holdRequests replaced a channel requests may be waiting on")
+	}
+	s.markReady()
+	select {
+	case <-waiting:
+	default:
+		t.Fatal("markReady didn't release requests held since the first build")
+	}
+	s.holdRequests()
+	select {
+	case <-s.ready:
+		t.Fatal("holdRequests after markReady doesn't hold requests")
+	default:
+	}
+	s.markReady()
+	s.markReady() // closing twice is a no-op
+}
