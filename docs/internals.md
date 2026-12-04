@@ -209,6 +209,12 @@ glue is involved: Ard's channels and `select` are enough.
   `ard.toml`, `.go`, `go.mod`, `go.sum`, or a file under a path named in an
   `embed::` call triggers a rebuild. Embedded paths are found by scanning
   `embed::text|bytes|fs(...)` calls for string literals.
+- **Rediscovery.** Each rebuild reads `ard.toml` and globs `rpc/*.ard`
+  again before generating, so modules added, renamed, or removed since the
+  last build are in (or out of) the generated code. When the last module is
+  removed, `generate` deletes the files it wrote (`gen/rpc.ard`,
+  `gen/client/`'s and `web/src/gen/`'s `rpc.js` and `rpc.d.ts`), so nothing
+  generated names a module that no longer exists.
 - **Swapping.** A rebuild writes a new binary while the old process keeps
   serving. Then incoming requests are held, the old process is stopped, and
   the new one is started on a free loopback port with `DOPE_DEV_ROOT` set.

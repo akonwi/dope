@@ -106,6 +106,8 @@ func devURL(host string, port int) string {
 type devServer struct {
 	app *app
 	tmp string
+	// compile builds the app; nil means compile. Tests replace it.
+	compile func(a *app, out string, extra []string, diag io.Writer, bundle bool) error
 
 	// The frontend's directory and its bundler's dev server, when the app
 	// has web/package.json.
@@ -131,7 +133,16 @@ func (s *devServer) rebuild() {
 	started := time.Now()
 	binary := filepath.Join(s.tmp, fmt.Sprintf("app-%d", s.builds))
 	var output bytes.Buffer
-	err := compile(s.app, binary, nil, io.MultiWriter(&output, os.Stderr), false)
+	// rpc modules added, removed, or renamed since the last build. Only
+	// this goroutine reads them; the watcher reads only Dir.
+	err := s.app.rediscover()
+	if err == nil {
+		build := s.compile
+		if build == nil {
+			build = compile
+		}
+		err = build(s.app, binary, nil, io.MultiWriter(&output, os.Stderr), false)
+	}
 	if err != nil {
 		// Generator errors are returned, not written; show them too.
 		if !diagnostics.IsAlreadyReported(err) {

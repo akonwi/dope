@@ -41,20 +41,41 @@ func findApp(dir string) (*app, error) {
 	if manifest.Name == "" {
 		return nil, fmt.Errorf("ard.toml has no name")
 	}
-	files, err := filepath.Glob(filepath.Join(abs, "rpc", "*.ard"))
+	modules, err := rpcModules(abs, manifest.Name)
+	if err != nil {
+		return nil, err
+	}
+	return &app{Dir: abs, Package: manifest.Name, RPCModules: modules}, nil
+}
+
+// rpcModules lists the module paths of the app's rpc/*.ard files, sorted.
+func rpcModules(dir, pkg string) ([]string, error) {
+	files, err := filepath.Glob(filepath.Join(dir, "rpc", "*.ard"))
 	if err != nil {
 		return nil, err
 	}
 	sort.Strings(files)
-	a := &app{Dir: abs, Package: manifest.Name}
+	var modules []string
 	for _, file := range files {
 		if strings.HasSuffix(file, "_test.ard") {
 			continue
 		}
 		stem := strings.TrimSuffix(filepath.Base(file), ".ard")
-		a.RPCModules = append(a.RPCModules, manifest.Name+"/rpc/"+stem)
+		modules = append(modules, pkg+"/rpc/"+stem)
 	}
-	return a, nil
+	return modules, nil
+}
+
+// rediscover reads the app's package name and rpc modules again, for
+// `dope dev`, where modules come and go between builds.
+func (a *app) rediscover() error {
+	fresh, err := findApp(a.Dir)
+	if err != nil {
+		return err
+	}
+	a.Package = fresh.Package
+	a.RPCModules = fresh.RPCModules
+	return nil
 }
 
 // loaded is an app's rpc modules, checked and lowered.

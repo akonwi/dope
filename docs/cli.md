@@ -95,7 +95,9 @@ Builds the app, runs it, and serves it through a proxy on `--port` (default
   named in `embed::` calls) regenerate the RPC layer, rebuild, and swap the
   process. The old process serves during the build, and requests are held
   during the swap, so the browser never sees a refused connection. Path
-  dependencies in `ard.toml` are watched too.
+  dependencies in `ard.toml` are watched too. Each build finds `rpc/*.ard`
+  again, so a module added, renamed, or removed while `dope dev` runs is
+  in the generated server and client after the next build.
 - **`public/` changes** only reload the browser: under `dope dev`,
   `dope::mount_static` reads files from disk.
 - **Reloads.** An injected script reloads full pages after each build.

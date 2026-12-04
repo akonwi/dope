@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -120,5 +122,96 @@ func TestDevProxyStreamsWhileForwardingBody(t *testing.T) {
 	got, err := io.ReadAll(resp.Body)
 	if want := "event: started\n\nevent: done\ndata: first second\n\n"; err != nil || string(got) != want {
 		t.Errorf("got %q (%v), want %q", got, err, want)
+	}
+}
+
+// dope dev finds rpc modules again on every rebuild: one added while it
+// runs appears in the generated code, and one removed or renamed leaves it.
+func TestDevRebuildRediscoversRPCModules(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel, content string) {
+		t.Helper()
+		path := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("ard.toml", "name = \"shop\"\nard = \">= 0.48.0\"\n")
+	write("rpc/orders.ard", "fn count() Int { 1 }\n")
+	a, err := findApp(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Generate as a build does, and stop before ard build.
+	built := 0
+	s := &devServer{app: a, tmp: t.TempDir(), ready: make(chan struct{}), clients: map[chan string]struct{}{},
+		compile: func(a *app, out string, extra []string, diag io.Writer, bundle bool) error {
+			built++
+			if _, err := generate(a, diag); err != nil {
+				return err
+			}
+			return errors.New("stopping before ard build")
+		}}
+	client := func() string {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(dir, "gen", "client", "rpc.d.ts"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	glue := func() string {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(dir, "gen", "rpc.ard"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+
+	s.rebuild()
+	if !strings.Contains(client(), "export declare const orders") {
+		t.Fatalf("first build lacks orders:\n%s", client())
+	}
+
+	write("rpc/users.ard", "fn me() Str { \"ada\" }\n")
+	s.rebuild()
+	if dts := client(); !strings.Contains(dts, "export declare const users") || !strings.Contains(dts, "me(args?: {}") {
+		t.Errorf("a module added during dev is missing from the client:\n%s", dts)
+	}
+	if !strings.Contains(glue(), "shop/rpc/users") || !strings.Contains(glue(), "/_rpc/users.me") {
+		t.Errorf("a module added during dev is missing from gen/rpc.ard:\n%s", glue())
+	}
+
+	if err := os.Rename(filepath.Join(dir, "rpc", "users.ard"), filepath.Join(dir, "rpc", "people.ard")); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(filepath.Join(dir, "rpc", "orders.ard"))
+	s.rebuild()
+	if dts := client(); strings.Contains(dts, "users") || strings.Contains(dts, "orders") || !strings.Contains(dts, "export declare const people") {
+		t.Errorf("removed and renamed modules are stale in the client:\n%s", dts)
+	}
+	if strings.Contains(glue(), "shop/rpc/users") || strings.Contains(glue(), "shop/rpc/orders") {
+		t.Errorf("removed and renamed modules are stale in gen/rpc.ard:\n%s", glue())
+	}
+
+	// With the last module gone, nothing generated names it. A file of the
+	// app's own at one of those paths stays.
+	os.Remove(filepath.Join(dir, "rpc", "people.ard"))
+	write("gen/client/rpc.js", "// mine\n")
+	s.rebuild()
+	for _, rel := range []string{"gen/rpc.ard", "gen/client/rpc.d.ts"} {
+		if _, err := os.Stat(filepath.Join(dir, rel)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s outlived the last rpc module: %v", rel, err)
+		}
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, "gen", "client", "rpc.js")); err != nil || string(raw) != "// mine\n" {
+		t.Errorf("a file dope didn't generate was removed or changed: %q, %v", raw, err)
+	}
+	if built != 4 {
+		t.Errorf("compiled %d times, want 4", built)
 	}
 }
