@@ -83,14 +83,21 @@ export declare class RpcError extends Error {
 /** Options for every call. */
 export interface CallOptions {
   signal?: AbortSignal;
+  /** Headers for this call, over those from configure({ headers }). */
   headers?: Record<string, string>;
 }
 
-/** Options for subscriptions. */
+/**
+ * Options for subscriptions. Subscriptions use EventSource, which can't send headers:
+ * neither configure({ headers }) nor per-call headers apply, so authenticate them with cookies.
+ */
 export interface WatchOptions {
   /** Called when the stream fails permanently (e.g. rejected arguments, status 400). Network drops reconnect automatically. */
   onError?: (error: RpcError) => void;
 }
+
+/** Headers for every call: an object, or a function the client calls before each call, which may be async. */
+export type HeadersOption = Record<string, string> | (() => Record<string, string> | Promise<Record<string, string>>);
 
 /** Stops a subscription. */
 export type Unsubscribe = () => void;
@@ -107,6 +114,13 @@ export declare function configure(options: {
    * Otherwise subscriptions send cookies to their own origin only (EventSource can't omit them).
    */
   credentials?: RequestCredentials;
+  /**
+   * Headers sent with every call, such as an Authorization header. A function is called before each call,
+   * so it can return a fresh token; if it throws, the call fails with an RpcError of status 0.
+   * A call's own headers win over these, compared case-insensitively. Subscriptions don't send them (see WatchOptions).
+   * Calls to another origin need the server's CORS grant to allow these headers.
+   */
+  headers?: HeadersOption;
 }): void;
 
 `
@@ -132,12 +146,25 @@ function shared() {
   return settings.credentials === undefined ? {} : { credentials: settings.credentials };
 }
 
+// A call's headers: the content type, then configure's headers, then the
+// call's own, later ones replacing earlier ones whatever their case.
+async function headers(options) {
+  const configured = typeof settings.headers === "function" ? await settings.headers() : settings.headers;
+  const merged = new Headers({ "content-type": "application/json" });
+  for (const layer of [configured, options.headers]) {
+    // Entry by entry, so that within one layer too a later name replaces
+    // an earlier one that differs only in case, rather than joining it.
+    for (const [name, value] of Object.entries(layer ?? {})) merged.set(name, value);
+  }
+  return Object.fromEntries(merged);
+}
+
 async function call(route, args, options = {}) {
   let response;
   try {
     response = await settings.fetch(settings.baseUrl + "/" + route, {
       method: "POST",
-      headers: { "content-type": "application/json", ...options.headers },
+      headers: await headers(options),
       body: JSON.stringify(args ?? {}),
       signal: options.signal,
       ...shared(),
@@ -182,7 +209,9 @@ async function refusal(url, controller) {
 }
 
 // Subscriptions use EventSource: it reconnects after network drops and the
-// server re-sends the current value on every (re)connect.
+// server re-sends the current value on every (re)connect. It can't send
+// headers, so configure's headers don't apply here or to the probe, which
+// must be refused the same way the stream was.
 function watch(route, args, onValue, options = {}) {
   const url = settings.baseUrl + "/" + route + "?args=" + encodeURIComponent(JSON.stringify(args ?? {}));
   const source = new EventSource(url, { withCredentials: settings.credentials === "include" });

@@ -128,13 +128,48 @@ const total = await notes.count();
   parameters take none.
 - Each call takes optional `{ signal, headers }` as a second argument: an
   `AbortSignal` to cancel it, and extra request headers.
-- `configure({ baseUrl, fetch, credentials })` changes where procedures are
-  served (default `/_rpc`), the `fetch` used, for tests, or whether calls
-  send cookies (see [calling from another origin](#calling-from-another-origin)).
+- `configure({ baseUrl, fetch, credentials, headers })` changes where
+  procedures are served (default `/_rpc`), the `fetch` used, for tests,
+  whether calls send cookies (see
+  [calling from another origin](#calling-from-another-origin)), and the
+  headers every call sends (see [request headers](#request-headers)).
+  Options left out keep their current values.
 - A call throws `RpcError` when it fails outside the procedure's own result:
   rejected arguments (400), a wrong content type (415), a server error (500),
   or a network failure (`status` 0). `error.status` is the HTTP status and
   `error.path`, for 400s, locates the bad argument.
+
+## Request headers
+
+`configure({ headers })` adds headers to every call, such as a token for an
+API that authenticates by header rather than by cookie. Give an object, or a
+function the client calls before each call, which may be async, so it can
+return a fresh token:
+
+```js
+import { configure } from "/_dope/rpc.js";
+
+configure({ headers: { "X-Client-Version": "4" } });
+configure({ headers: async () => ({ Authorization: `Bearer ${await session.token()}` }) });
+```
+
+- A call's own `headers` win over configured ones, and configured ones over
+  the client's `Content-Type: application/json`. Names are compared without
+  case, so `{ "x-client-version": "5" }` on a call replaces the header above.
+- Each `configure({ headers })` replaces the previous headers;
+  `configure({ headers: undefined })` removes them.
+- If the function throws or rejects, the call throws `RpcError` with status
+  0, without sending the request.
+- Procedures read headers through an injected
+  [`dram::Request`](#injected-parameters): `request.headers.get("Authorization")`.
+- **Not subscriptions.** [Subscriptions](live.md#typed-subscriptions) use
+  `EventSource`, which can't send headers, so neither configured nor
+  per-call headers reach them. Authenticate subscriptions with cookies, which
+  `EventSource` sends; see [authentication](security-auth.md#authentication).
+- From another origin, a call with headers the browser doesn't consider
+  safe, such as `Authorization`, needs them allowed by the preflight. Dram's
+  `app.cors(...)` allows any requested header unless its `headers` option
+  lists them.
 
 ## Calling from another origin
 

@@ -130,6 +130,8 @@ Dram's check doesn't cover GET, and neither does dope's:
   so a watch must not change state, and what it returns should be safe for
   the requester to see. Check the user in the watch function, or in
   middleware, as for any other route.
+- A subscription's arguments are in its URL, which logs and proxies record,
+  so they must not carry secrets.
 
 ## Escaping
 
@@ -339,5 +341,12 @@ fn whoami(request: dram::Request) Str {
   server enforces the same lifetime itself in `lookup`, so a copied token
   stops working too. Sessions that are never looked up again stay in the map
   until restart; prune them periodically in a long-running app.
+- **Tokens in headers.** An API that authenticates by header instead, such
+  as `Authorization: Bearer ...`, can have the generated client send it with
+  `configure({ headers })` (see [request headers](rpc.md#request-headers))
+  and check it in middleware the same way. Subscriptions can't send headers
+  (`EventSource` has no way to), so they still need a cookie to know the
+  user; don't put the token in a watch argument instead, since arguments
+  are in the URL.
 - **Storage.** These sessions live in memory: they end on restart and aren't
   shared between instances. Keep them in your database for either.

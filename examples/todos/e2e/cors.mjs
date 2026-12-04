@@ -2,7 +2,8 @@
 // TODOS_CORS_ORIGIN allows one other origin, with credentials. A page there
 // uses the generated client with configure({ baseUrl, credentials:
 // "include" }) to call procedures (preflight, then the call) and subscribe,
-// sending cookies. A page on an origin that isn't allowed fails.
+// sending cookies, and with configure({ headers }) to send headers with
+// calls. A page on an origin that isn't allowed fails.
 //
 // The pages are served by this script on two more ports of 127.0.0.1, so
 // they are cross-origin but same-site, and a SameSite=Lax cookie is sent.
@@ -205,6 +206,38 @@ try {
   check("the subscription sent the cookie", streamCookies.length >= 1 && streamCookies.every((c) => c === "session=e2e"), JSON.stringify(streamCookies));
   log = served(logStart);
   check("the subscription was a GET without a preflight", !log.some((r) => r.method === "OPTIONS" && r.path === "/_rpc/todos.watch_stats"), JSON.stringify(log));
+
+  // configure({ headers }) across origins: the preflight allows the
+  // requested headers, a call's own headers win, and subscriptions get none.
+  const headersStart = output.length;
+  const headed = await page.evaluate(async (api) => {
+    const { configure, todos } = await import("/rpc.js");
+    let token = 0;
+    configure({ baseUrl: api + "/_rpc", credentials: "include", headers: async () => ({ Authorization: `Bearer e2e-${++token}`, "X-Client": "configured" }) });
+    const first = await todos.stats();
+    const second = await todos.stats({}, { headers: { "x-client": "per-call" } });
+    const value = await new Promise((resolve) => {
+      const stop = todos.watch_stats({}, (value) => {
+        stop();
+        resolve(value.total);
+      });
+    });
+    configure({ headers: undefined });
+    return { first: first.total, second: second.total, value };
+  }, API);
+  check("calls with configured headers succeed across origins", typeof headed.first === "number" && typeof headed.second === "number", JSON.stringify(headed));
+  const statsHeaders = await Promise.all(seen.filter((r) => r.method === "POST" && r.path === "/_rpc/todos.stats").map((r) => r.headers));
+  check(
+    "configured headers are sent, from the function each call, and a call's own win",
+    statsHeaders.length === 2 &&
+      statsHeaders[0].authorization === "Bearer e2e-1" && statsHeaders[0]["x-client"] === "configured" &&
+      statsHeaders[1].authorization === "Bearer e2e-2" && statsHeaders[1]["x-client"] === "per-call",
+    JSON.stringify(statsHeaders),
+  );
+  log = await servedUntil(headersStart, (log) => log.some((r) => r.method === "POST" && r.path === "/_rpc/todos.stats"));
+  check("those calls were preflighted and allowed", log.some((r) => r.method === "OPTIONS" && r.path === "/_rpc/todos.stats" && r.status === 204), JSON.stringify(log));
+  const streamHeaders = await Promise.all(seen.filter((r) => r.method === "GET" && r.path === "/_rpc/todos.watch_stats").map((r) => r.headers));
+  check("subscriptions don't send configured headers", streamHeaders.length >= 2 && streamHeaders.every((h) => !h.authorization && !h["x-client"]), JSON.stringify(streamHeaders.map((h) => Object.keys(h))));
   await page.close();
 
   // Another origin: the preflight is refused, so calls and subscriptions fail.

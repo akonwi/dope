@@ -127,6 +127,15 @@ stop();
 - The subscription is `GET /_rpc/<module>.<function>?args=<JSON>`, opened
   with `EventSource`, which reconnects after network drops. The server sends
   the current value on every (re)connect and a fresh one after every publish.
+- **Arguments are in the URL**, where reverse proxies, CDNs, and access
+  logs record them. Don't pass secrets such as tokens or passwords as watch
+  arguments. (dope's own request log leaves the query string out.)
+- **No headers.** `EventSource` can't send request headers, so
+  `configure({ headers })` and per-call headers don't apply to
+  subscriptions. It does send cookies: authenticate subscriptions with a
+  cookie session, and read the user from the injected `dram::Request` (see
+  [authentication](security-auth.md#authentication)). An app that
+  authenticates only by header can't authorize subscriptions per user.
 - Arguments are checked like any procedure's
   ([bad input](rpc.md#bad-input)). A rejected subscription calls `onError`
   with the server's 400 instead of retrying.

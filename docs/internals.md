@@ -136,6 +136,13 @@ default otherwise. `EventSource` has no `credentials`, only
 `withCredentials`, which the client sets for `"include"`
 ([ADR 0016](adrs/0016-call-rpc-across-origins-with-drams-cors.md)).
 
+A call's headers are merged in a `Headers` object, so names compare without
+case: `Content-Type: application/json`, then `configure({ headers })` (an
+object, or a function awaited before each call), then the call's own. The
+init gets them back as a plain object. `EventSource` can't send headers, so
+subscriptions and their refusal probe get none
+([ADR 0019](adrs/0019-send-configured-headers-with-every-call.md)).
+
 ## Argument checking
 
 Arguments are checked against their Ard types before they are decoded
@@ -386,3 +393,4 @@ Lasting decisions are recorded in [docs/adrs](adrs/):
 - [0016: Call RPC Across Origins with Dram's CORS](adrs/0016-call-rpc-across-origins-with-drams-cors.md)
 - [0017: Bundle Frontends with Vite, Managed by dope](adrs/0017-bundle-frontends-with-vite-managed-by-dope.md)
 - [0018: Send Fixed-Width Numbers as JSON Numbers](adrs/0018-send-fixed-width-numbers-as-json-numbers.md)
+- [0019: Send Configured Headers with Every Call](adrs/0019-send-configured-headers-with-every-call.md)
