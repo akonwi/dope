@@ -6,6 +6,7 @@ use dope
 use dope/live
 use dram
 use go:io
+use go:mime
 use go:net/http
 use go:net/http/httptest
 use go:os
@@ -15,6 +16,7 @@ use go:time
 let bundled = embed::fs(["assets"])
 let frontend = embed::fs(["testdata/bundle/web/dist"])
 let mixed = embed::fs(["testdata/mixed/dist"])
+let typed = embed::fs(["testdata/types"])
 
 private fn serve(app: &mut dram::App, method: Str, target: Str, if_none_match: Str) &mut httptest::ResponseRecorder {
   let handler: http::Handler = app.*
@@ -285,4 +287,46 @@ private fn watch_computed(computed: Chan<Int>, want: Int) Bool {
     let value = computed.recv() => value.or(-1) == want,
     time::After(time::Second).recv() => false,
   }
+}
+
+// Common web files get their content types from dope's own table, whatever
+// the host's mime.types says; others fall back to Go's.
+test fn static_files_get_web_content_types() Void!Str {
+  // Stand-ins for a host whose mime.types disagrees.
+  for ext in [".woff2", ".webmanifest", ".js"] {
+    try mime::AddExtensionType(ext, "application/x-host") -> error { Result::err(error.error()) }
+  }
+  let wants: [Str: Str] = [
+    "/app.webmanifest": "application/manifest+json",
+    "/font.woff2": "font/woff2",
+    "/font.woff": "font/woff",
+    "/photo.AVIF": "image/avif",
+    "/mod.wasm": "application/wasm",
+    "/app.js.map": "application/json",
+    "/favicon.ico": "image/x-icon",
+    "/app.js": "text/javascript; charset=utf-8",
+    "/doc.pdf": "application/pdf",
+    "/data.unknownext": "application/octet-stream",
+  ]
+  let statics = &mut dram::App::new()
+  dope::mount_static(statics, typed)
+  let bundled_app = &mut dram::App::new()
+  dope::bundle(bundled_app, typed)
+  for target, want in wants {
+    // mount_static serves the embed's only directory, testdata/, at /;
+    // bundle descends to testdata/types/.
+    let file = serve(statics, "GET", "/types{target}", "")
+    let got = file.Header().Get("Content-Type")
+    try testing::assert(
+      file.Code == 200 and got == want,
+      "mount_static {target}: {file.Code} {got}, want {want}",
+    )
+    let bundled_file = serve(bundled_app, "GET", target, "")
+    let from_bundle = bundled_file.Header().Get("Content-Type")
+    try testing::assert(
+      bundled_file.Code == 200 and from_bundle == want,
+      "bundle {target}: {bundled_file.Code} {from_bundle}, want {want}",
+    )
+  }
+  testing::pass()
 }

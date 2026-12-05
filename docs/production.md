@@ -134,6 +134,15 @@ read from disk instead, so edits show without a rebuild. `not_found:` renders
 `mount_static` installs the app's not-found handler, so pass `not_found:`
 rather than calling `app.not_found` yourself.
 
+Content types come from the file's extension. Common web files have their
+types built in, so they don't depend on the host: `.html`, `.css`, `.js`,
+`.mjs`, `.json`, `.map`, `.webmanifest` (`application/manifest+json`),
+`.txt`, `.xml`, `.svg`, `.png`, `.jpg`, `.gif`, `.webp`, `.avif`, `.ico`,
+`.woff`, `.woff2` (`font/woff2`), and `.wasm`. Other extensions use Go's
+table, which on Linux and macOS includes the host's `mime.types`, and
+anything unknown is `application/octet-stream`. `dope::bundle` does the
+same.
+
 Files from `mount_static`, the generated client at `/_dope/rpc.js`, and
 `dope::serve_file` get a content-hash `ETag` and `Cache-Control: no-cache`.
 Browsers keep them but revalidate on every use with a cheap 304, so they see

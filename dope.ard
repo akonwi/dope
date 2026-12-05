@@ -578,12 +578,45 @@ private fn resolve_disk(root: Str, request_path: Str) Asset!Str {
   Result::ok(Asset::new(body, content_type_for(name)))
 }
 
+// A file's content type: dope's own table for common web files first, so
+// they don't depend on the host's /etc/mime.types, then Go's.
 private fn content_type_for(name: Str) Str {
-  let found = mime::TypeByExtension(path::Ext(name))
-  if found == "" {
-    "application/octet-stream"
-  } else {
-    found
+  let ext = strings::ToLower(path::Ext(name))
+  match web_type(ext) {
+    known => known,
+    _ => {
+      let found = mime::TypeByExtension(ext)
+      match found == "" {
+        true => "application/octet-stream",
+        false => found,
+      }
+    },
+  }
+}
+
+private fn web_type(ext: Str) Str? {
+  match ext {
+    ".html" => Maybe::new("text/html; charset=utf-8"),
+    ".css" => Maybe::new("text/css; charset=utf-8"),
+    ".js" => Maybe::new("text/javascript; charset=utf-8"),
+    ".mjs" => Maybe::new("text/javascript; charset=utf-8"),
+    ".json" => Maybe::new("application/json"),
+    ".map" => Maybe::new("application/json"),
+    ".webmanifest" => Maybe::new("application/manifest+json"),
+    ".txt" => Maybe::new("text/plain; charset=utf-8"),
+    ".xml" => Maybe::new("text/xml; charset=utf-8"),
+    ".svg" => Maybe::new("image/svg+xml"),
+    ".png" => Maybe::new("image/png"),
+    ".jpg" => Maybe::new("image/jpeg"),
+    ".jpeg" => Maybe::new("image/jpeg"),
+    ".gif" => Maybe::new("image/gif"),
+    ".webp" => Maybe::new("image/webp"),
+    ".avif" => Maybe::new("image/avif"),
+    ".ico" => Maybe::new("image/x-icon"),
+    ".woff" => Maybe::new("font/woff"),
+    ".woff2" => Maybe::new("font/woff2"),
+    ".wasm" => Maybe::new("application/wasm"),
+    _ => Maybe::new(),
   }
 }
 
