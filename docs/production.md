@@ -187,8 +187,10 @@ dope::bundle(app, frontend, not_found: pages::not_found)
   `Cache-Control: public, max-age=31536000, immutable`. Other files,
   `index.html` included, get an ETag and `no-cache`, as above.
 - A page navigation to a path that is neither a route nor a file gets the
-  nearest `index.html` above it, for client-side routes. Other requests get
-  a 404, rendered by `not_found` when given.
+  nearest `index.html` above it, for client-side routes. For requests
+  without `Sec-Fetch-Mode`, the fallback requires both `Accept: text/html`
+  and a last path segment without an extension. Other requests get a 404,
+  rendered by `not_found` when given.
 
 ## Trailing slashes
 

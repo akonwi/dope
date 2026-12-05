@@ -128,7 +128,7 @@ func TestWatcherSkipsFrontend(t *testing.T) {
 // match to the bundler, with dope::bundle's rules for pages.
 func TestDevProxyHandsUnmatchedToBundler(t *testing.T) {
 	web := t.TempDir()
-	for _, page := range []string{"admin/index.html", "stats/index.html"} {
+	for _, page := range []string{"admin/index.html", "stats/index.html", "tags/node.js/index.html"} {
 		os.MkdirAll(filepath.Join(web, filepath.Dir(page)), 0o755)
 		os.WriteFile(filepath.Join(web, page), nil, 0o644)
 	}
@@ -155,7 +155,7 @@ func TestDevProxyHandsUnmatchedToBundler(t *testing.T) {
 		switch r.URL.Path {
 		case "/src/main.tsx":
 			w.Write([]byte("module"))
-		case "/admin/", "/stats/":
+		case "/admin/", "/stats/", "/tags/node.js/":
 			w.Header().Set("Content-Type", "text/html")
 			w.Write([]byte("<html><body>page " + r.URL.Path + "</body></html>"))
 		default:
@@ -196,9 +196,10 @@ func TestDevProxyHandsUnmatchedToBundler(t *testing.T) {
 		t.Errorf("bundler saw Host %q, want its own %q", bundlerHost, bundlerURL.Host)
 	}
 	for path, want := range map[string]string{
-		"/admin/users/7": "page /admin/",
-		"/admin":         "page /admin/",
-		"/stats/x":       "page /stats/",
+		"/admin/users/7":  "page /admin/",
+		"/admin":          "page /admin/",
+		"/stats/x":        "page /stats/",
+		"/admin/jane.doe": "page /admin/",
 	} {
 		status, body, _ := get(path, nav...)
 		if status != 200 || !strings.Contains(body, want) {
@@ -208,13 +209,17 @@ func TestDevProxyHandsUnmatchedToBundler(t *testing.T) {
 			t.Errorf("%s: no reload script", path)
 		}
 	}
-	// No page above: the app's 404, without the marker.
+	if status, body, _ := get("/tags/node.js", "Accept", "text/html"); status != 200 || !strings.Contains(body, "page /tags/node.js/") {
+		t.Errorf("dotted folder: %d %q", status, body)
+	}
+	// When there's no eligible page, replay the app's 404 without the marker.
 	for _, c := range []struct {
 		path    string
 		headers []string
 	}{
 		{"/nope", nav},
 		{"/admin/missing.js", nil},
+		{"/admin/missing.png", []string{"Accept", "text/html"}},
 		{"/admin/x", []string{"Accept", "text/html", "Datastar-Request", "true"}},
 	} {
 		status, body, header := get(c.path, c.headers...)

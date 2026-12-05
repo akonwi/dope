@@ -418,7 +418,7 @@ func (s *devServer) toBundler(w http.ResponseWriter, r *http.Request, app *heldR
 		p += "/" // a folder with an index.html, as dope::bundle serves it
 	}
 	s.proxyBundler(w, r, p, func() {
-		if navigation {
+		if navigation && (r.Header.Get("Sec-Fetch-Mode") != "" || path.Ext(path.Clean(p)) == "") {
 			if page, ok := s.nearestPage(p); ok {
 				s.proxyBundler(w, r, page, func() { app.replay(w) })
 				return

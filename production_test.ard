@@ -155,6 +155,18 @@ test fn bundle_serves_the_nearest_page_to_navigations() Void!Str {
   let accept_only = request(app, "/elsewhere", ["Accept": "text/html,application/xhtml+xml"])
   try testing::assert(accept_only.Code == 200, "Accept: text/html is a navigation")
 
+  for target in ["/missing.png", "/api/x.json", "/missing.png/"] {
+    let missing = request(app, target, ["Accept": "text/html"])
+    try testing::assert(missing.Code == 404, "no fallback for {target}: {missing.Code}")
+  }
+  let dotted = page(app, "/admin/users/jane.doe")
+  try testing::assert(dotted.Code == 200, "explicit navigation to a dotted route")
+  let folder = request(app, "/tags/node.js", ["Accept": "text/html"])
+  try testing::assert(
+    folder.Code == 200 and strings::Contains(folder.Body.String(), "node.js page"),
+    "dotted folder page",
+  )
+
   // Scripts, images and Datastar actions get a 404, not a page.
   try testing::assert(serve(app, "GET", "/assets/missing.js", "").Code == 404, "missing asset")
   try testing::assert(

@@ -106,7 +106,11 @@ A page loads its code with a module script, as in any Vite app:
 nor a file gets the nearest page above it. `/admin/users/7` is served
 `web/admin/index.html`, so the page's router can show user 7; `/settings` is
 served `web/index.html`. Scripts, images, and Datastar requests to missing
-paths get a 404 instead.
+paths get a 404 instead. Without `Sec-Fetch-Mode`, `Accept: text/html`
+counts as navigation for the fallback only when the last path segment has
+no extension. Files and folder pages such as `/tags/node.js/index.html`
+are served before the fallback, and explicit browser navigations can still
+reach dotted client routes.
 
 ## Calling the server
 

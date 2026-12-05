@@ -541,7 +541,10 @@ private fn navigation(request: dram::Request) Bool {
     false => {
       match request.headers.get("Sec-Fetch-Mode").or("") {
         "navigate" => true,
-        "" => strings::Contains(request.headers.get("Accept").or(""), "text/html"),
+        "" => {
+          let extension = path::Ext(path::Clean("/" + request.path))
+          extension == "" and strings::Contains(request.headers.get("Accept").or(""), "text/html")
+        },
         _ => false,
       }
     },
