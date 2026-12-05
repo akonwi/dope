@@ -112,7 +112,7 @@ fn watch_search(query: Str?) live::Watch<[Todo]> {
 
 ```ts
 // gen/client/rpc.d.ts
-watch_search(args: { query?: string | null }, onValue: (value: Todo[]) => void,
+watch_search(args: { query?: string | null } | undefined, onValue: (value: Todo[]) => void,
              options?: WatchOptions): Unsubscribe;
 ```
 
@@ -124,6 +124,9 @@ const stop = todos.watch_search({ query: "milk" }, renderList, {
 stop();
 ```
 
+- When every parameter is optional, or there are none, `args` may be
+  `undefined`: `todos.watch_search(undefined, renderList)`. It can't be left
+  out, since `onValue` follows it.
 - The subscription is `GET /_rpc/<module>.<function>?args=<JSON>`, opened
   with `EventSource`, which reconnects after network drops. The server sends
   the current value on every (re)connect and a fresh one after every publish.

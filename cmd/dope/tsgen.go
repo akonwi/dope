@@ -328,6 +328,9 @@ func wrapArray(elem string) string {
 func (g *tsGen) procedure(d, j *strings.Builder, p procedure) {
 	wire := p.WireParams()
 	argsType := "{}"
+	// Arguments may be left out when every parameter may: the client
+	// then sends {}, as for a procedure without parameters.
+	optional := true
 	if len(wire) > 0 {
 		fields := []string{}
 		for _, prm := range wire {
@@ -335,6 +338,7 @@ func (g *tsGen) procedure(d, j *strings.Builder, p procedure) {
 			if pt.Kind == air.TypeMaybe {
 				fields = append(fields, fmt.Sprintf("%s?: %s", tsKey(prm.Name), g.expr(prm.Type)))
 			} else {
+				optional = false
 				fields = append(fields, fmt.Sprintf("%s: %s", tsKey(prm.Name), g.expr(prm.Type)))
 			}
 		}
@@ -342,6 +346,11 @@ func (g *tsGen) procedure(d, j *strings.Builder, p procedure) {
 	}
 
 	if p.IsWatch() {
+		// onValue follows args, so args can't be an optional parameter;
+		// undefined stands for none.
+		if optional {
+			argsType += " | undefined"
+		}
 		fmt.Fprintf(d, "  %s(args: %s, onValue: (value: %s) => void, options?: WatchOptions): Unsubscribe;\n", tsKey(p.Name), argsType, g.expr(p.Watch))
 		fmt.Fprintf(j, "  %s: (args, onValue, options) => watch(%q, args, onValue, options),\n", tsKey(p.Name), p.Route())
 		return
@@ -359,8 +368,8 @@ func (g *tsGen) procedure(d, j *strings.Builder, p procedure) {
 		result = g.expr(p.Return)
 	}
 
-	if len(wire) == 0 {
-		fmt.Fprintf(d, "  %s(args?: {}, options?: CallOptions): Promise<%s>;\n", tsKey(p.Name), result)
+	if optional {
+		fmt.Fprintf(d, "  %s(args?: %s, options?: CallOptions): Promise<%s>;\n", tsKey(p.Name), argsType, result)
 	} else {
 		fmt.Fprintf(d, "  %s(args: %s, options?: CallOptions): Promise<%s>;\n", tsKey(p.Name), argsType, result)
 	}

@@ -124,8 +124,9 @@ if (result.err !== undefined) {
 const total = await notes.count();
 ```
 
-- Arguments are one object, keyed by parameter name. Procedures without
-  parameters take none.
+- Arguments are one object, keyed by parameter name. A procedure whose
+  parameters are all optional, or that has none, can be called without it:
+  `notes.count()`, or `todos.search()` for `search(query: Str?)`.
 - Each call takes optional `{ signal, headers }` as a second argument: an
   `AbortSignal` to cancel it, and extra request headers.
 - `configure({ baseUrl, fetch, credentials, headers })` changes where
@@ -259,7 +260,9 @@ example the signed-in user set by middleware (see
 | union | not supported | |
 
 - **Optional arguments.** A parameter typed `T?` may be left out by the
-  client: `search(query: Str?)` is `search(args: { query?: string | null })`.
+  client: `search(query: Str?)` is
+  `search(args?: { query?: string | null })`. The arguments object is
+  optional when every parameter is.
 - **Enums** are integers on the wire. The client exports a frozen object
   per enum, so code reads `Priority.high` rather than `2`. Enum values are
   positional: reordering or inserting variants changes them.

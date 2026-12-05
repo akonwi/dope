@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -37,7 +38,7 @@ func TestClientConfigureTypes(t *testing.T) {
 		"  baseUrl?: string;\n",
 		"  fetch?: typeof fetch;\n",
 		"  credentials?: RequestCredentials;\n",
-		"count(args: {}, onValue: (value: number) => void, options?: WatchOptions): Unsubscribe;",
+		"count(args: {} | undefined, onValue: (value: number) => void, options?: WatchOptions): Unsubscribe;",
 	)
 }
 
@@ -275,5 +276,121 @@ func TestClientHeaders(t *testing.T) {
 	}
 	if got.Thrown != "RpcError 0 Error: no token" {
 		t.Errorf("a throwing headers function: %q", got.Thrown)
+	}
+}
+
+// optionalRPC has calls and subscriptions whose parameters are all
+// optional, none, or not all optional.
+const optionalRPC = `
+fn none() Int { 1 }
+fn find(query: Str?, limit: Int?) Int { 2 }
+fn get(id: Int, note: Str?) Int { 3 }
+fn watch_none() Int { 4 }
+fn watch_find(query: Str?) Int { 5 }
+fn watch_get(id: Int) Int { 6 }
+`
+
+const optionalHarness = `
+const seen = [];
+globalThis.fetch = async (url, init) => {
+  seen.push({ url, body: init.body ?? null });
+  return new Response('{"ok": 1}');
+};
+globalThis.EventSource = class {
+  constructor(url) {
+    seen.push({ url, body: null });
+  }
+  addEventListener() {}
+  close() {}
+};
+const rpc = await import("./rpc.mjs");
+await rpc.orders.none();
+await rpc.orders.find();
+await rpc.orders.find(undefined, { headers: { "X-Call": "1" } });
+await rpc.orders.find({ limit: 2 });
+await rpc.orders.get({ id: 1 });
+rpc.orders.watch_none(undefined, () => {})();
+rpc.orders.watch_find(undefined, () => {})();
+rpc.orders.watch_find({ query: "a" }, () => {})();
+rpc.orders.watch_get({ id: 1 }, () => {})();
+console.log(JSON.stringify(seen));
+`
+
+// When every parameter may be left out, so may the arguments: calls take
+// `args?`, subscriptions `args | undefined`, and both send {}.
+func TestClientOptionalArgs(t *testing.T) {
+	_, m := loadTestApp(t, optionalRPC)
+	for i := range m.Procs {
+		if strings.HasPrefix(m.Procs[i].Name, "watch_") {
+			m.Procs[i].Watch = m.Procs[i].Return
+		}
+	}
+	js, dts, err := generateClient(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, "rpc.d.ts", dts,
+		"  none(args?: {}, options?: CallOptions): Promise<number>;\n",
+		"  find(args?: { query?: string | null; limit?: number | null }, options?: CallOptions): Promise<number>;\n",
+		"  get(args: { id: number; note?: string | null }, options?: CallOptions): Promise<number>;\n",
+		"  watch_none(args: {} | undefined, onValue: (value: number) => void, options?: WatchOptions): Unsubscribe;\n",
+		"  watch_find(args: { query?: string | null } | undefined, onValue: (value: number) => void, options?: WatchOptions): Unsubscribe;\n",
+		"  watch_get(args: { id: number }, onValue: (value: number) => void, options?: WatchOptions): Unsubscribe;\n",
+	)
+	runtime, err := exec.LookPath("node")
+	if err != nil {
+		if runtime, err = exec.LookPath("bun"); err != nil {
+			t.Skip("needs node or bun")
+		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "rpc.mjs"), []byte(js), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "harness.mjs"), []byte(optionalHarness), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(runtime, "harness.mjs")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("%s: %v\n%s", runtime, err, out)
+	}
+	var seen []struct {
+		URL  string  `json:"url"`
+		Body *string `json:"body"`
+	}
+	if err := json.Unmarshal(out, &seen); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	body := func(s string) *string { return &s }
+	show := func(s *string) string {
+		if s == nil {
+			return "(subscription)"
+		}
+		return *s
+	}
+	wants := []struct {
+		url  string
+		body *string // nil for a subscription
+	}{
+		{"/_rpc/orders.none", body("{}")},
+		{"/_rpc/orders.find", body("{}")},
+		{"/_rpc/orders.find", body("{}")},
+		{"/_rpc/orders.find", body(`{"limit":2}`)},
+		{"/_rpc/orders.get", body(`{"id":1}`)},
+		{"/_rpc/orders.watch_none?args=%7B%7D", nil},
+		{"/_rpc/orders.watch_find?args=%7B%7D", nil},
+		{"/_rpc/orders.watch_find?args=%7B%22query%22%3A%22a%22%7D", nil},
+		{"/_rpc/orders.watch_get?args=%7B%22id%22%3A1%7D", nil},
+	}
+	if len(seen) != len(wants) {
+		t.Fatalf("requests:\n%s", out)
+	}
+	for i, want := range wants {
+		got := seen[i]
+		if got.URL != want.url || (got.Body == nil) != (want.body == nil) || got.Body != nil && *got.Body != *want.body {
+			t.Errorf("request %d: got %s %s, want %s %s", i, got.URL, show(got.Body), want.url, show(want.body))
+		}
 	}
 }
