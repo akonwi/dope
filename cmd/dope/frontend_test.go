@@ -419,3 +419,77 @@ func TestTypeCheckCompositeOutFile(t *testing.T) {
 		t.Errorf("the outFile was written into web/: %v", err)
 	}
 }
+
+// The runner leaves a known plugin to bundle.config when the config imports
+// it, and only then: mentions in comments and other strings don't count.
+func TestBundlerConfigImports(t *testing.T) {
+	runtime, err := exec.LookPath("node")
+	if err != nil {
+		if runtime, err = exec.LookPath("bun"); err != nil {
+			t.Skip("needs node or bun")
+		}
+	}
+	cases := []struct {
+		name   string
+		source string
+		want   bool
+	}{
+		{"default import", `import react from "@vitejs/plugin-react";`, true},
+		{"named import, single quotes", `import { foo } from '@vitejs/plugin-react'`, true},
+		{"multi-line import", "import {\n  a,\n  b,\n} from\n  \"@vitejs/plugin-react\";", true},
+		{"side-effect import", `import "@vitejs/plugin-react";`, true},
+		{"dynamic import", `const m = await import("@vitejs/plugin-react");`, true},
+		{"require", `const react = require( '@vitejs/plugin-react' );`, true},
+		{"re-export", `export { default } from "@vitejs/plugin-react";`, true},
+		{"subpath", `import x from "@vitejs/plugin-react/refresh";`, true},
+		{"import type default named type", `import type from "@vitejs/plugin-react";`, true},
+		{"line comment", "// dope turns on @vitejs/plugin-react for us\nexport default {};", false},
+		{"commented-out import", "// import react from \"@vitejs/plugin-react\";\nexport default {};", false},
+		{"block comment", "/* import react from \"@vitejs/plugin-react\" */ export default {};", false},
+		{"string", `console.log("uses @vitejs/plugin-react"); export default { define: { x: "@vitejs/plugin-react" } };`, false},
+		{"property named from", `export default { from: "@vitejs/plugin-react" };`, false},
+		{"template literal", "const s = `import x from \"@vitejs/plugin-react\"`; export default {};", false},
+		{"template expression", "const s = `${\"a\"}import \"@vitejs/plugin-react\"`; export default {};", false},
+		{"regex with quotes", "const r = /\"/; // import \"@vitejs/plugin-react\"\nexport default {};", false},
+		{"other package with the prefix", `import x from "@vitejs/plugin-react-swc";`, false},
+		{"type-only import", `import type { Options } from "@vitejs/plugin-react";`, false},
+		{"inline type-only imports", `import { type Options, type Other as O, } from "@vitejs/plugin-react";`, false},
+		{"inline type-only re-export", `export { type Options } from "@vitejs/plugin-react";`, false},
+		{"mixed type and value imports", `import { type Options, react } from "@vitejs/plugin-react";`, true},
+		{"default with type-only named import", `import react, { type Options } from "@vitejs/plugin-react";`, true},
+		{"value named type", `import { type as runtime } from "@vitejs/plugin-react";`, true},
+		{"method named require", `const x = config.require("@vitejs/plugin-react");`, false},
+		{"after a comment, a real import", "/* @vitejs/plugin-react */\nimport react from \"@vitejs/plugin-react\";", true},
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "imports.mjs"), []byte(bundlerImports), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sources := make([]string, len(cases))
+	for i, c := range cases {
+		sources[i] = c.source
+	}
+	input, _ := json.Marshal(sources)
+	harness := `import { importsPackage } from "./imports.mjs";
+const sources = JSON.parse(process.argv[2]);
+console.log(JSON.stringify(sources.map((s) => importsPackage(s, "@vitejs/plugin-react"))));
+`
+	if err := os.WriteFile(filepath.Join(dir, "harness.mjs"), []byte(harness), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(runtime, "harness.mjs", string(input))
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s: %v\n%s", runtime, err, out)
+	}
+	var got []bool
+	if err := json.Unmarshal(out, &got); err != nil || len(got) != len(cases) {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for i, c := range cases {
+		if got[i] != c.want {
+			t.Errorf("%s: imports the plugin = %v, want %v\n%s", c.name, got[i], c.want, c.source)
+		}
+	}
+}

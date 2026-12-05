@@ -15,6 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { importsPackage } from "./imports.mjs";
 
 const [mode, appArg, portArg] = process.argv.slice(2);
 const app = path.resolve(appArg ?? ".");
@@ -120,8 +121,9 @@ const pkg = JSON.parse(fs.readFileSync(path.join(web, "package.json"), "utf8"));
 const deps = { ...pkg.dependencies, ...pkg.devDependencies };
 const plugins = [];
 for (const [name, exported] of known) {
-  // A plugin the config file imports is configured there.
-  if (!deps[name] || configSource.includes(name)) continue;
+  // A plugin the config file imports is configured there. Only imports
+  // count: a comment or a string that mentions the plugin doesn't.
+  if (!deps[name] || importsPackage(configSource, name)) continue;
   const module = await import(name);
   plugins.push(module[exported]());
 }

@@ -26,7 +26,7 @@ assets/datastar.js                     the bundled Datastar client
 version.go                             Go package `dope`: embeds version.ard and ard.toml
 cmd/dope/                              the CLI (its own Go module)
 cmd/dope/templates/app/                the `dope new` template, embedded in the CLI
-cmd/dope/bundler/run.mjs               the Vite runner for web/, embedded in the CLI
+cmd/dope/bundler/                       the Vite runner for web/ (run.mjs, imports.mjs), embedded in the CLI
 testdata/                              bundles for production_test.ard
 examples/                              todos (RPC + Datastar), notes (a React frontend),
                                        site (static export), geometry (a dependency)
@@ -275,7 +275,10 @@ configuration
   ("vite")` and the plugins resolve from the app's packages. Its modes are
   `dev <app> <port>`, `build <app>`, and `check <app>`. It finds pages (every
   `index.html` under `web/` outside `node_modules/` and `dist/`), imports the
-  known plugins the package lists, loads `web/bundle.config.*` with
+  known plugins the package lists (except those the config imports, found by
+  `bundler/imports.mjs`, a scanner that skips comments, strings, template
+  literals, and regular expressions; it is written beside `run.mjs`), loads
+  `web/bundle.config.*` with
   `loadConfigFromFile`, refuses `public/assets/` when building (it would be
   cached as hashed output), and merges dope's settings over it with
   `mergeConfig`. `mergeConfig` concatenates arrays, so the pages are set

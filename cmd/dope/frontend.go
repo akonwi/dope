@@ -26,6 +26,11 @@ type frontend struct {
 //go:embed bundler/run.mjs
 var bundlerScript string
 
+// bundlerImports is run.mjs's import scanner, beside it in node_modules/.dope/.
+//
+//go:embed bundler/imports.mjs
+var bundlerImports string
+
 // findFrontend returns the app's frontend, or nil when web/package.json
 // doesn't exist.
 func findFrontend(appDir string) *frontend {
@@ -125,6 +130,9 @@ func (f *frontend) install(out io.Writer) error {
 	}
 	dir := filepath.Join(f.dir, "node_modules", ".dope")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	if err := writeIfChanged(filepath.Join(dir, "imports.mjs"), bundlerImports); err != nil {
 		return err
 	}
 	return writeIfChanged(filepath.Join(dir, "run.mjs"), bundlerScript)

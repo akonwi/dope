@@ -240,8 +240,10 @@ export default defineConfig({
 });
 ```
 
-- A known plugin the file mentions, like `@vitejs/plugin-react` here, is left
-  to it.
+- A known plugin the file imports, like `@vitejs/plugin-react` here, is left
+  to it. Imports are `import` and `export ... from` statements, `import()`,
+  and `require()`; a plugin named only in a comment or another string is
+  still turned on by dope.
 - dope's settings win over the file's: `root`, `base`, `appType`,
   `publicDir`, `build.outDir`, the pages (`build.rollupOptions.input`), and
   the dev server's host and port.
