@@ -272,22 +272,34 @@ func TestScaffoldE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	binary := filepath.Join(dir, "e2e_app")
-	if err := build(a, binary, nil, testWriter{t}); err != nil {
-		t.Fatal(err)
+	var base string
+	// serve builds the app and starts it, stopping the previous build.
+	stop := func() {}
+	defer func() { stop() }()
+	serve := func() {
+		t.Helper()
+		stop()
+		if err := build(a, binary, nil, testWriter{t}); err != nil {
+			t.Fatal(err)
+		}
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		port := listener.Addr().(*net.TCPAddr).Port
+		listener.Close()
+		server := exec.Command(binary)
+		server.Env = append(os.Environ(), fmt.Sprintf("PORT=%d", port), "HOST=127.0.0.1")
+		if err := server.Start(); err != nil {
+			t.Fatal(err)
+		}
+		stop = func() {
+			server.Process.Kill()
+			server.Wait()
+		}
+		base = fmt.Sprintf("http://127.0.0.1:%d", port)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := listener.Addr().(*net.TCPAddr).Port
-	listener.Close()
-	server := exec.Command(binary)
-	server.Env = append(os.Environ(), fmt.Sprintf("PORT=%d", port), "HOST=127.0.0.1")
-	if err := server.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer server.Process.Kill()
-	base := fmt.Sprintf("http://127.0.0.1:%d", port)
+	serve()
 
 	get := func(method, path, body string) (int, string) {
 		t.Helper()
@@ -343,6 +355,26 @@ func TestScaffoldE2E(t *testing.T) {
 		if resp.StatusCode != c.status {
 			t.Errorf("POST %s as %s: %d, want %d", c.path, c.contentType, resp.StatusCode, c.status)
 		}
+	}
+
+	// Without rpc modules, main.ard's rpc::register(app) still compiles and
+	// serves a client without procedures.
+	if err := os.RemoveAll(filepath.Join(dir, "rpc")); err != nil {
+		t.Fatal(err)
+	}
+	page := "use dope\nuse dope/html as h\nuse dram\n\nfn register(app: &mut dram::App) {\n  app.get(\"/\", fn(request: dram::Request, response: &mut dram::Response) {\n    dope::page(response, h::h1(text: \"no rpc\"))\n  })\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "pages.ard"), []byte(page), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.rediscover(); err != nil {
+		t.Fatal(err)
+	}
+	serve()
+	if status, body := get("GET", "/", ""); status != 200 || !strings.Contains(body, "no rpc") {
+		t.Errorf("GET / without rpc modules: %d %.200q", status, body)
+	}
+	if status, body := get("GET", "/_dope/rpc.js", ""); status != 200 || !strings.Contains(body, "export function configure") || strings.Contains(body, "counter") {
+		t.Errorf("GET /_dope/rpc.js without rpc modules: %d %.200q", status, body)
 	}
 }
 

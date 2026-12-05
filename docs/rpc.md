@@ -103,6 +103,10 @@ gen/client/rpc.d.ts   its TypeScript types, served at /_dope/rpc.d.ts
 With a [frontend](frontend.md) in `web/`, the client and its types are also
 written to `web/src/gen/`, to import as `./gen/rpc`.
 
+An app without `rpc/` modules, such as one that starts with a bundled
+frontend or Datastar pages only, gets the same files with no procedures, so
+`rpc::register(app)` in `main.ard` compiles before the first module exists.
+
 A signature that can't cross the wire fails generation with a message that
 names the procedure and parameter, for example
 `myapp/rpc/shapes::area: parameter shape: union Shape cannot cross the wire; use a struct with a kind field (an enum) instead`.

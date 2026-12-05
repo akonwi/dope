@@ -105,6 +105,11 @@ them alphabetically.
 
 ### `gen/rpc.ard`
 
+An app without rpc modules skips loading and generates from an empty model:
+`register(app)` serves a client with `configure` and `RpcError` but no
+procedures. Then a file at one of the generated paths that lacks dope's
+banner is the app's own and is left alone.
+
 - One private argument struct per procedure, including procedures without
   parameters, so every call goes through the same decoding. **Every field is
   `T?`.** The generated code then never needs a zero value for an arbitrary
@@ -226,9 +231,8 @@ glue is involved: Ard's channels and `select` are enough.
 - **Rediscovery.** Each rebuild reads `ard.toml` and globs `rpc/*.ard`
   again before generating, so modules added, renamed, or removed since the
   last build are in (or out of) the generated code. When the last module is
-  removed, `generate` deletes the files it wrote (`gen/rpc.ard`,
-  `gen/client/`'s and `web/src/gen/`'s `rpc.js` and `rpc.d.ts`), so nothing
-  generated names a module that no longer exists.
+  removed, the generated files are those of an app without modules: they
+  name no module, and `register(app)` stays for `main.ard`.
 - **Swapping.** A rebuild writes a new binary while the old process keeps
   serving. Then incoming requests are held, the old process is stopped, and
   the new one is started on a free loopback port with `DOPE_DEV_ROOT` set.
@@ -290,8 +294,7 @@ configuration
   otherwise, falling back to whichever is installed.
 - **Generation.** `generate` writes the client to `web/src/gen/` and, when
   `web/dist` is missing or empty, a placeholder `index.html`, because an
-  `embed::fs` pattern that matches no files is a compile error. It does this
-  even when the app has no rpc modules.
+  `embed::fs` pattern that matches no files is a compile error.
 - **Dev handoff.** `dope dev` starts the runner on a free port before the
   first build and stops it on exit; dev rebuilds call `compile` without
   bundling. Under `DOPE_DEV_ROOT`, `dope::bundle` answers unmatched GETs and

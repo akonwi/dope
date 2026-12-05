@@ -162,8 +162,10 @@ Writes `gen/rpc.ard`, `gen/client/rpc.js`, and `gen/client/rpc.d.ts` from
 placeholder page to `web/dist/` until the frontend is bundled. `dev`, `build`, and
 `export` run it, so it's needed on its own only to refresh the generated types
 for an editor or `tsc`. Files whose content hasn't changed aren't rewritten.
-It fails when the app has no `rpc/` modules, when they don't type-check, or
-when a signature can't cross the wire. See [RPC](rpc.md).
+An app without `rpc/` modules gets an empty RPC layer: `register(app)`
+serves a client with no procedures, so `main.ard` compiles before the first
+module is added. It fails when the modules don't type-check, or when a
+signature can't cross the wire. See [RPC](rpc.md).
 
 ## dope version
 

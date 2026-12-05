@@ -198,15 +198,17 @@ func TestDevRebuildRediscoversRPCModules(t *testing.T) {
 		t.Errorf("removed and renamed modules are stale in gen/rpc.ard:\n%s", glue())
 	}
 
-	// With the last module gone, nothing generated names it. A file of the
-	// app's own at one of those paths stays.
+	// With the last module gone, the generated files name no module, and
+	// register(app) remains for main.ard. A file of the app's own at one of
+	// those paths stays.
 	os.Remove(filepath.Join(dir, "rpc", "people.ard"))
 	write("gen/client/rpc.js", "// mine\n")
 	s.rebuild()
-	for _, rel := range []string{"gen/rpc.ard", "gen/client/rpc.d.ts"} {
-		if _, err := os.Stat(filepath.Join(dir, rel)); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("%s outlived the last rpc module: %v", rel, err)
-		}
+	if dts := client(); strings.Contains(dts, "people") || !strings.Contains(dts, "export declare function configure") {
+		t.Errorf("the client outlived the last rpc module:\n%s", dts)
+	}
+	if ard := glue(); strings.Contains(ard, "people") || !strings.Contains(ard, "fn register(app: &mut dram::App)") {
+		t.Errorf("gen/rpc.ard outlived the last rpc module:\n%s", ard)
 	}
 	if raw, err := os.ReadFile(filepath.Join(dir, "gen", "client", "rpc.js")); err != nil || string(raw) != "// mine\n" {
 		t.Errorf("a file dope didn't generate was removed or changed: %q, %v", raw, err)
@@ -240,4 +242,57 @@ func TestDevHoldRequestsKeepsOpenChannel(t *testing.T) {
 	}
 	s.markReady()
 	s.markReady() // closing twice is a no-op
+}
+
+// An app without rpc modules gets an empty RPC layer: register(app) and a
+// client without procedures, in web/src/gen/ too. Files of the app's own
+// there are left alone.
+func TestGenerateWithoutRPCModules(t *testing.T) {
+	dir := t.TempDir()
+	for rel, content := range map[string]string{
+		"ard.toml":            "name = \"shop\"\nard = \">= 0.48.0\"\n",
+		"web/package.json":    "{}\n",
+		"web/src/gen/rpc.js":  "// mine\n",
+		"rpc/orders_test.ard": "test fn nothing() {}\n",
+	} {
+		path := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, err := findApp(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count, err := generate(a, io.Discard)
+	if err != nil || count != 0 {
+		t.Fatalf("generate: %d, %v", count, err)
+	}
+	read := func(rel string) string {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(dir, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	glue := read("gen/rpc.ard")
+	contains(t, "gen/rpc.ard", glue, generatedBanner, "fn register(app: &mut dram::App) {\n", `"/_dope/rpc.js"`)
+	if strings.Contains(glue, "app.post(") || strings.Contains(glue, "use shop/") {
+		t.Errorf("gen/rpc.ard of an app without rpc modules:\n%s", glue)
+	}
+	for _, rel := range []string{"gen/client/rpc.d.ts", "web/src/gen/rpc.d.ts"} {
+		dts := read(rel)
+		contains(t, rel, dts, generatedBanner, "export declare function configure(", "export declare class RpcError")
+		if strings.Contains(dts, "export declare const ") {
+			t.Errorf("%s declares procedures:\n%s", rel, dts)
+		}
+	}
+	contains(t, "gen/client/rpc.js", read("gen/client/rpc.js"), "export function configure(")
+	if got := read("web/src/gen/rpc.js"); got != "// mine\n" {
+		t.Errorf("the app's own web/src/gen/rpc.js was replaced:\n%s", got)
+	}
 }
