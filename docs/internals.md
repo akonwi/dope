@@ -217,6 +217,10 @@ client leaves or the server drains, Dram ADR 0005), and a 15-second
 `time::After` for keepalives. The subscription is closed by `defer`. No Go
 glue is involved: Ard's channels and `select` are enough.
 
+`live::serve`, behind typed subscriptions, keeps the JSON it last sent on
+the stream and skips a value that encodes the same. Each stream has its
+own, so a reconnect always gets the current value.
+
 ## The dev server
 
 `dope dev` is a reverse proxy in front of the app's latest build:

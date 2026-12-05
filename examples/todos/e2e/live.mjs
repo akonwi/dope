@@ -71,6 +71,24 @@ check("closing a tab unsubscribes", await until(async () => (await rpc("todos.wa
 await spa.context().close();
 check("closing the SPA closes both its streams", await until(async () => (await rpc("todos.watchers")).ok === 2, "2 watchers"));
 
+// A publish that leaves a watched value as it was sends nothing: removing a
+// todo that doesn't exist publishes, but the stats stay the same.
+await a.evaluate(async () => {
+  const { todos } = await import("/_dope/rpc.js");
+  window.statsSeen = [];
+  window.stopStats = todos.watch_stats(undefined, (value) => window.statsSeen.push(value.total));
+});
+check("a subscription gets the current value", await until(async () => (await a.evaluate(() => window.statsSeen.length)) === 1, "first value"));
+await rpc("todos.remove", { id: 987654 });
+await rpc("todos.remove", { id: 987655 });
+await new Promise((r) => setTimeout(r, 300));
+check("publishes without a change send no value", (await a.evaluate(() => window.statsSeen.length)) === 1);
+await a.fill("#add input", "Changed");
+await a.click("#add button");
+check("a change sends one value", await until(async () => (await a.evaluate(() => window.statsSeen.join())) === "5,6", "values 5,6"));
+await a.evaluate(() => window.stopStats());
+check("the subscription closed", await until(async () => (await rpc("todos.watchers")).ok === 2, "2 watchers"));
+
 check("no page errors" + (errors.length ? ": " + errors.join("; ") : ""), errors.length === 0);
 await browser.close();
 check("all streams closed", await until(async () => (await rpc("todos.watchers")).ok === 0, "0 watchers"));

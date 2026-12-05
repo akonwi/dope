@@ -234,3 +234,55 @@ test fn live_streams_end_when_the_server_shuts_down() Void!Str {
   try testing::assert(Str::from(body) == "data: rev 0\n\n", "stream body: {Str::from(body)}")
   testing::pass()
 }
+
+test fn watches_send_only_changed_values() Void!Str {
+  let hub = live::Hub::new()
+  let values = Chan::new<Int>(1)
+  let computed = Chan::new<Int>(1)
+  values.send(0)
+  let app = &mut dram::App::new()
+  app.get("/watch", fn(request, response) {
+    live::serve(
+      request,
+      response,
+      live::watch(hub, fn() {
+        let n = values.recv().or(-1)
+        computed.send(n)
+        n
+      }),
+    )
+  })
+  let server = try app.bind(port: 0)
+  defer {
+    values.close()
+    let _ = server.shutdown(timeout_ms: 1000)
+  }
+  async::start(fn() {
+    let _ = server.serve()
+  })
+
+  let response = try http::Get("http://{server.address()}/watch") -> error { Result::err(error.error()) }
+  try testing::assert(watch_computed(computed, 0), "initial computation")
+  // Wait for each computation before publishing again, so none coalesce.
+  for n in [0, 0, 0, 1, 1] {
+    values.send(n)
+    hub.publish()
+    try testing::assert(watch_computed(computed, n), "computed {n} after publish")
+  }
+  try server.shutdown(timeout_ms: 5000)
+  let body = try io::ReadAll(response.Body) -> error { Result::err(error.error()) }
+  let text = Str::from(body)
+  try testing::assert(strings::Count(text, "event: value") == 2, "one value per change: {text}")
+  try testing::assert(
+    strings::Contains(text, "data: 0\n") and strings::Contains(text, "data: 1\n"),
+    "values: {text}",
+  )
+  testing::pass()
+}
+
+private fn watch_computed(computed: Chan<Int>, want: Int) Bool {
+  select {
+    let value = computed.recv() => value.or(-1) == want,
+    time::After(time::Second).recv() => false,
+  }
+}

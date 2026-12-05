@@ -129,7 +129,10 @@ stop();
   out, since `onValue` follows it.
 - The subscription is `GET /_rpc/<module>.<function>?args=<JSON>`, opened
   with `EventSource`, which reconnects after network drops. The server sends
-  the current value on every (re)connect and a fresh one after every publish.
+  the current value on every (re)connect, and a fresh one after a publish
+  that changed it. When `compute` returns what the stream last sent (compared
+  as encoded JSON), nothing is sent, so a hub shared by unrelated changes
+  doesn't wake every subscriber with duplicates.
 - **Arguments are in the URL**, where reverse proxies, CDNs, and access
   logs record them. Don't pass secrets such as tokens or passwords as watch
   arguments. (dope's own request log leaves the query string out.)

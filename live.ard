@@ -133,12 +133,30 @@ fn watch(hub: Hub, compute: fn() $T) Watch<$T> {
   Watch{hub: hub, compute: compute}
 }
 
+// What a watch's stream last sent.
+private struct LastValue {
+  sent: Bool,
+  body: Str,
+}
+
 // Stream a watch as JSON `value` events: the current value now, then a
-// fresh one after every publish. Used by generated rpc code.
+// fresh one after every publish that changed it. A publish that leaves the
+// encoded value as it was sends nothing. Used by generated rpc code.
 fn serve(request: dram::Request, response: &mut dram::Response, watched: Watch<$T>) {
+  let last = &mut LastValue{sent: false, body: ""}
   stream(request, response, watched.hub, fn(events) {
     match json::Marshal(watched.compute()) {
-      ok(body) => events.send(data: Str::from(body), event: "value"),
+      ok(body) => {
+        let encoded = Str::from(body)
+        match last.sent and encoded == last.body {
+          true => true,
+          false => {
+            last.sent = true
+            last.body = encoded
+            events.send(data: encoded, event: "value")
+          },
+        }
+      },
       err(error) => {
         events.send(data: error.error(), event: "failure")
         false
