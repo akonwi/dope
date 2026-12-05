@@ -133,8 +133,11 @@ export type Unsubscribe = () => void;
 export declare function configure(options: {
   /** Where procedures are served. Defaults to "/_rpc". Another origin's, e.g. "https://api.example.com/_rpc", needs CORS on that server. */
   baseUrl?: string;
-  /** The fetch calls use. Defaults to the global fetch. */
-  fetch?: typeof fetch;
+  /**
+   * The fetch calls use. Defaults to the global fetch. Any function with fetch's call signature will do,
+   * without statics a runtime's typings may add to the global fetch (such as Bun's fetch.preconnect).
+   */
+  fetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   /**
    * Whether calls send cookies, passed to fetch. Unset, the browser default ("same-origin") applies.
    * "include" also sends them to another origin, and opens subscriptions with withCredentials.

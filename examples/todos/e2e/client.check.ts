@@ -20,3 +20,19 @@ configure({ headers: async () => ({ Authorization: "Bearer token" }) });
 configure({ headers: undefined });
 // @ts-expect-error: header values are strings
 configure({ headers: { "X-Retries": 3 } });
+
+// A plain wrapper is a fetch, even where the runtime's typings give the
+// global fetch statics, as @types/bun does with fetch.preconnect.
+declare global {
+  namespace fetch {
+    function preconnect(url: string | URL): void;
+  }
+}
+async function logged(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  console.log(init?.method, input);
+  return fetch(input, init);
+}
+configure({ fetch: logged });
+configure({ fetch: async (input) => new Response(String(input)) });
+// @ts-expect-error: a fetch returns a Promise<Response>
+configure({ fetch: (input: RequestInfo | URL) => String(input) });

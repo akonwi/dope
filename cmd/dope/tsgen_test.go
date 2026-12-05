@@ -36,7 +36,7 @@ func TestClientConfigureTypes(t *testing.T) {
 	contains(t, "rpc.d.ts", dts,
 		"export declare function configure(options: {\n",
 		"  baseUrl?: string;\n",
-		"  fetch?: typeof fetch;\n",
+		"  fetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;\n",
 		"  credentials?: RequestCredentials;\n",
 		"count(args: {} | undefined, onValue: (value: number) => void, options?: WatchOptions): Unsubscribe;",
 	)
