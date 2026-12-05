@@ -53,11 +53,11 @@ try {
   const page = await browser.newPage();
   await page.goto(R + "/spa/");
   const result = await page.evaluate(async () => {
-    const { shapes, Kind, Unit } = await import("/_dope/rpc.js");
+    const { shapes, Shapes, GeometryUnits } = await import("/_dope/rpc.js");
     const first = await shapes.page({ limit: 3 });
-    const kinds = first.items.map((shape) => `${shape.kind === Kind.circle ? "circle" : "square"} ${shape.size}`);
-    const scaled = await shapes.scale({ shapes: { items: [{ kind: Kind.square, at: { x: 0, y: 0 }, size: 1 }], next: null }, factor: 2 });
-    const offset = await shapes.offset({ point: { x: 2, y: 2 }, unit: Unit.mm });
+    const kinds = first.items.map((shape) => `${shape.kind === Shapes.Kind.circle ? "circle" : "square"} ${shape.size}`);
+    const scaled = await shapes.scale({ shapes: { items: [{ kind: Shapes.Kind.square, at: { x: 0, y: 0 }, size: 1 }], next: null }, factor: 2 });
+    const offset = await shapes.offset({ point: { x: 2, y: 2 }, unit: GeometryUnits.Unit.mm });
     const usage = await shapes.usage({ per_copy: { bytes: 3_000_000_000, files: 2 }, copies: 4 });
     return { kinds, next: first.next, scaled, offset, usage };
   });

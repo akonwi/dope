@@ -1,10 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { notes, RpcError, type Note } from "./gen/rpc";
+import { notes, RpcError, type Notes } from "./gen/rpc";
 import { Link, navigate, usePath } from "./router";
 
 // Every note, kept current by a live subscription (rpc/notes.ard `watch`).
-function useNotes(): Note[] | null {
-  const [all, setAll] = useState<Note[] | null>(null);
+function useNotes(): Notes.Note[] | null {
+  const [all, setAll] = useState<Notes.Note[] | null>(null);
   useEffect(() => notes.watch({}, setAll), []);
   return all;
 }
@@ -24,7 +24,7 @@ export function App() {
   );
 }
 
-function List({ all }: { all: Note[] }) {
+function List({ all }: { all: Notes.Note[] }) {
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const submit = async (event: FormEvent) => {
@@ -57,7 +57,7 @@ function List({ all }: { all: Note[] }) {
   );
 }
 
-function Detail({ id, all }: { id: number; all: Note[] }) {
+function Detail({ id, all }: { id: number; all: Notes.Note[] }) {
   const note = all.find((n) => n.id === id);
   if (note === undefined) {
     return (

@@ -1,6 +1,9 @@
 // Compile-time checks of when the generated client lets arguments be left
 // out; `tsc -p .` checks this file, nothing runs it.
-import { todos, type Stats, type Todo } from "/_dope/rpc.js";
+import { todos, Todos } from "/_dope/rpc.js";
+
+type Stats = Todos.Stats;
+type Todo = Todos.Todo;
 
 // No parameters, or only optional ones: no arguments needed.
 export const stats: Promise<Stats> = todos.stats();

@@ -115,10 +115,10 @@ as `gen/client/`. Import it by a relative path:
 
 ```tsx
 import { useEffect, useState } from "react";
-import { notes, type Note } from "./gen/rpc";
+import { notes, type Notes } from "./gen/rpc";
 
 function useNotes() {
-  const [all, setAll] = useState<Note[]>([]);
+  const [all, setAll] = useState<Notes.Note[]>([]);
   useEffect(() => notes.watch({}, setAll), []); // a live::Watch subscription
   return all;
 }

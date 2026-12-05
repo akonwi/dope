@@ -87,16 +87,19 @@ in an argument struct. Packages the app doesn't depend on directly have no
 import path. Their types can still be results, because the generated code
 never names them, but not parameters (`checkNameable`).
 
-In TypeScript, a dependency's type keeps its name unless the app has a type
-of the same name. Then it is prefixed with its module path
-(`GeometryUnitsUnit`).
+In TypeScript, every type is declared in its module's namespace
+([ADR 0020](adrs/0020-name-wire-types-by-module-namespace.md)), `model.namespace`:
+the module's path within the app without `rpc/`, or a dependency module's
+import path, in PascalCase (`Todos`, `GeometryUnits`). Modules with the same
+namespace share it; two types of one name in a namespace, or a namespace
+that takes one of the client's own names, fail generation.
 
 ### Generic structs
 
 AIR gives every generic struct instance (`Page<Todo>`) concrete fields, plus a
 `Generic` link to the definition, whose fields use the type parameters. The
-TypeScript generator declares the definition once (`interface Page<T>`) and
-spells each use as an instance (`Page<Todo>`). Struct fields come from AIR in
+TypeScript generator declares the definition once (`interface Page<T>` in
+`Shapes`) and spells each use as an instance (`Shapes.Page<Shapes.Shape>`). Struct fields come from AIR in
 name order, not declaration order, so generated interfaces and schemas list
 them alphabetically.
 
@@ -394,3 +397,4 @@ Lasting decisions are recorded in [docs/adrs](adrs/):
 - [0017: Bundle Frontends with Vite, Managed by dope](adrs/0017-bundle-frontends-with-vite-managed-by-dope.md)
 - [0018: Send Fixed-Width Numbers as JSON Numbers](adrs/0018-send-fixed-width-numbers-as-json-numbers.md)
 - [0019: Send Configured Headers with Every Call](adrs/0019-send-configured-headers-with-every-call.md)
+- [0020: Name Wire Types by Module Namespace](adrs/0020-name-wire-types-by-module-namespace.md)

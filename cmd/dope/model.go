@@ -53,6 +53,8 @@ type model struct {
 	Prog    *air.Program
 	Procs   []procedure
 	Project *checker.ProjectInfo
+	// Package is the app's package name, which its module paths start with.
+	Package string
 }
 
 // importPath is the path gen/rpc.ard imports a module by: dependency
@@ -71,7 +73,7 @@ func (m *model) isVoid(id air.TypeID) bool {
 
 func buildModel(a *app, l *loaded) (*model, error) {
 	prog := l.Prog
-	m := &model{Prog: prog, Project: l.Project}
+	m := &model{Prog: prog, Project: l.Project, Package: a.Package}
 	var problems []string
 	for _, path := range a.RPCModules {
 		group := path[strings.LastIndex(path, "/")+1:]
@@ -184,6 +186,19 @@ func (m *model) displayModule(module string) string {
 	}
 	_, rest, _ := strings.Cut(module, "/")
 	return rest
+}
+
+// namespace is the TypeScript namespace for a module's wire types: its path
+// within the app without a leading rpc/ (rpc/todos.ard and todos.ard are
+// both Todos, models/views.ard is ModelsViews), a dependency's path as the
+// app imports it (geometry/units is GeometryUnits), or for a package the
+// app can't import, the module's path within that package.
+func (m *model) namespace(module string) string {
+	path := m.displayModule(module)
+	if rest, ok := strings.CutPrefix(path, m.Package+"/"); ok && !strings.HasPrefix(module, "_pkg_") {
+		path = strings.TrimPrefix(rest, "rpc/")
+	}
+	return pascal(strings.ReplaceAll(path, "/", "_"))
 }
 
 // checkNameable reports whether gen/rpc.ard can spell a parameter's type

@@ -13,32 +13,54 @@ type tsGen struct {
 	names map[air.TypeID]string
 }
 
+// reservedNames are the client's own exports, which no namespace may take.
+var reservedNames = []string{"RpcError", "CallOptions", "WatchOptions", "HeadersOption", "Unsubscribe", "configure"}
+
 func generateClient(m *model) (js string, dts string, err error) {
 	g := &tsGen{m: m, names: map[air.TypeID]string{}}
 	named := m.namedTypes()
-	// The app's own types keep their names when a dependency's type has
-	// the same one; the later of two clashing types is prefixed by its
-	// module, e.g. GeoPoint.
-	ordered := make([]air.TypeID, 0, len(named))
-	for _, dependency := range []bool{false, true} {
-		for _, id := range named {
-			if strings.HasPrefix(m.T(id).ModulePath, "_pkg_") == dependency {
-				ordered = append(ordered, id)
+
+	// Every type is declared in its module's namespace (Todos.Todo), so a
+	// name depends only on where the type is defined. Modules with the same
+	// namespace, such as rpc/todos.ard and todos.ard, share it.
+	taken := map[string]string{}
+	for _, name := range reservedNames {
+		taken[name] = "the client's own " + name
+	}
+	for _, p := range m.Procs {
+		taken[p.Group] = "the procedures of rpc/" + p.Group + ".ard"
+	}
+	namespaces := []string{}
+	members := map[string][]air.TypeID{}
+	owner := map[string]air.TypeID{}
+	for _, id := range named {
+		t := m.T(id)
+		ns := m.namespace(t.ModulePath)
+		if !isIdentifier(ns) {
+			return "", "", fmt.Errorf("module %s has no TypeScript namespace name: %q is not an identifier", m.displayModule(t.ModulePath), ns)
+		}
+		if what, clash := taken[ns]; clash {
+			return "", "", fmt.Errorf("the wire types of module %s would be namespace %s in TypeScript, which is already %s; rename the module", m.displayModule(t.ModulePath), ns, what)
+		}
+		name := ns + "." + t.Name
+		if other, clash := owner[name]; clash && other != id {
+			return "", "", fmt.Errorf("wire types %s::%s and %s::%s would both be %s in TypeScript; rename one", m.displayModule(m.T(other).ModulePath), t.Name, m.displayModule(t.ModulePath), t.Name, name)
+		}
+		owner[name] = id
+		g.names[id] = name
+		if _, ok := members[ns]; !ok {
+			namespaces = append(namespaces, ns)
+		}
+		members[ns] = append(members[ns], id)
+	}
+	// A type parameter named like a namespace would hide it in the
+	// struct's own fields.
+	for _, id := range named {
+		for _, param := range m.T(id).TypeParams {
+			if _, clash := members[param]; clash {
+				return "", "", fmt.Errorf("type parameter %s of %s hides the TypeScript namespace %s; rename it", param, g.names[id], param)
 			}
 		}
-	}
-	used := map[string]air.TypeID{}
-	for _, id := range ordered {
-		t := m.T(id)
-		name := t.Name
-		if other, clash := used[name]; clash && other != id {
-			name = pascal(strings.ReplaceAll(m.displayModule(t.ModulePath), "/", "_")) + t.Name
-		}
-		if other, clash := used[name]; clash && other != id {
-			return "", "", fmt.Errorf("two wire types are both named %s", name)
-		}
-		used[name] = id
-		g.names[id] = name
 	}
 
 	var d, j strings.Builder
@@ -48,8 +70,8 @@ func generateClient(m *model) (js string, dts string, err error) {
 	d.WriteString(dtsPrelude)
 	j.WriteString(jsPrelude)
 
-	for _, id := range named {
-		g.declare(&d, &j, id)
+	for _, ns := range namespaces {
+		g.namespace(&d, &j, ns, members[ns])
 	}
 
 	groups := []string{}
@@ -70,6 +92,11 @@ func generateClient(m *model) (js string, dts string, err error) {
 		j.WriteString("});\n\n")
 	}
 	return j.String(), d.String(), nil
+}
+
+// isIdentifier reports whether s can name a TypeScript namespace.
+func isIdentifier(s string) bool {
+	return s != "" && tsKey(s) == s
 }
 
 const dtsPrelude = `/** Thrown when a call fails outside the procedure's typed result: bad input, a server crash, or a network error. */
@@ -233,15 +260,32 @@ function watch(route, args, onValue, options = {}) {
 
 `
 
+// namespace declares a module's types. Enums have values too, so a
+// namespace with enums is also an object in the JavaScript.
+func (g *tsGen) namespace(d, j *strings.Builder, ns string, ids []air.TypeID) {
+	fmt.Fprintf(d, "export declare namespace %s {\n", ns)
+	var values strings.Builder
+	for i, id := range ids {
+		if i > 0 {
+			d.WriteString("\n")
+		}
+		g.declare(d, &values, id)
+	}
+	d.WriteString("}\n\n")
+	if values.Len() > 0 {
+		fmt.Fprintf(j, "export const %s = Object.freeze({\n%s});\n\n", ns, values.String())
+	}
+}
+
 func (g *tsGen) declare(d, j *strings.Builder, id air.TypeID) {
 	t := g.m.T(id)
-	name := g.names[id]
+	name := t.Name
 	switch t.Kind {
 	case air.TypeStruct:
 		if len(t.TypeParams) > 0 {
-			fmt.Fprintf(d, "export interface %s<%s> {\n", name, strings.Join(t.TypeParams, ", "))
+			fmt.Fprintf(d, "  export interface %s<%s> {\n", name, strings.Join(t.TypeParams, ", "))
 		} else {
-			fmt.Fprintf(d, "export interface %s {\n", name)
+			fmt.Fprintf(d, "  export interface %s {\n", name)
 		}
 		for _, f := range t.Fields {
 			if f.JSON.Skip {
@@ -253,26 +297,26 @@ func (g *tsGen) declare(d, j *strings.Builder, id air.TypeID) {
 			}
 			ft := g.m.T(f.Type)
 			if f.JSON.OmitNone && ft.Kind == air.TypeMaybe {
-				fmt.Fprintf(d, "  %s?: %s;\n", tsKey(key), g.expr(ft.Elem))
+				fmt.Fprintf(d, "    %s?: %s;\n", tsKey(key), g.expr(ft.Elem))
 			} else {
-				fmt.Fprintf(d, "  %s: %s;\n", tsKey(key), g.expr(f.Type))
+				fmt.Fprintf(d, "    %s: %s;\n", tsKey(key), g.expr(f.Type))
 			}
 		}
-		d.WriteString("}\n\n")
+		d.WriteString("  }\n")
 	case air.TypeEnum:
 		// Ard enums cross the wire as their integer discriminants; the
 		// companion object maps variant names to those values.
 		values := []string{}
-		fmt.Fprintf(d, "export declare const %s: {\n", name)
-		fmt.Fprintf(j, "export const %s = Object.freeze({\n", name)
+		fmt.Fprintf(d, "  export const %s: {\n", name)
+		fmt.Fprintf(j, "  %s: Object.freeze({\n", name)
 		for _, v := range t.Variants {
-			fmt.Fprintf(d, "  readonly %s: %d;\n", tsKey(v.Name), v.Discriminant)
-			fmt.Fprintf(j, "  %s: %d,\n", tsKey(v.Name), v.Discriminant)
+			fmt.Fprintf(d, "    readonly %s: %d;\n", tsKey(v.Name), v.Discriminant)
+			fmt.Fprintf(j, "    %s: %d,\n", tsKey(v.Name), v.Discriminant)
 			values = append(values, fmt.Sprint(v.Discriminant))
 		}
-		d.WriteString("};\n")
-		j.WriteString("});\n\n")
-		fmt.Fprintf(d, "export type %s = %s;\n\n", name, strings.Join(values, " | "))
+		d.WriteString("  };\n")
+		j.WriteString("  }),\n")
+		fmt.Fprintf(d, "  export type %s = %s;\n", name, strings.Join(values, " | "))
 	}
 }
 

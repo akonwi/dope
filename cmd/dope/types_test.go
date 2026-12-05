@@ -41,10 +41,10 @@ fn pairs(lines: [Page<Str>]) Pair<Line, Page<Int>>? { Maybe::new() }
 		"  lines: [rpc_orders::Page<Str>]?,\n",
 	)
 	contains(t, "rpc.d.ts", dts,
-		"export interface Page<T> {\n  items: T[];\n  next: number | null;\n}\n",
-		"export interface Pair<A, B> {\n  label: string;\n  left: A;\n  right: B;\n}\n",
-		"scale(args: { page: Page<Line>; by: number }, options?: CallOptions): Promise<Page<Line>>;",
-		"pairs(args: { lines: Page<string>[] }, options?: CallOptions): Promise<Pair<Line, Page<number>> | null>;",
+		"  export interface Page<T> {\n    items: T[];\n    next: number | null;\n  }\n",
+		"  export interface Pair<A, B> {\n    label: string;\n    left: A;\n    right: B;\n  }\n",
+		"scale(args: { page: Orders.Page<Orders.Line>; by: number }, options?: CallOptions): Promise<Orders.Page<Orders.Line>>;",
+		"pairs(args: { lines: Orders.Page<string>[] }, options?: CallOptions): Promise<Orders.Pair<Orders.Line, Orders.Page<number>> | null>;",
 	)
 	if strings.Count(dts, "export interface Page") != 1 {
 		t.Errorf("Page is declared once for all its instances:\n%s", dts)
@@ -114,12 +114,13 @@ fn hold(holders: [geo::Holder]) Int { holders.size() }
 	if strings.Contains(ard, "use _pkg_") {
 		t.Errorf("gen/rpc.ard imports an internal module path:\n%s", ard)
 	}
-	// The app's own Point keeps its name; the dependency's is prefixed by
+	// Each type is in its module's namespace: a dependency's is named by
 	// the path the app imports it by.
 	contains(t, "rpc.d.ts", dts,
-		"export interface GeoPoint {\n  x: number;\n  y: number;\n}\n",
-		"export interface Point {\n  lat: number;\n  lng: number;\n}\n",
-		"move(args: { to: GeoPoint; unit?: Unit | null; near: Point }, options?: CallOptions): Promise<GeoPoint>;",
+		"export declare namespace Geo {\n  export interface Point {\n    x: number;\n    y: number;\n  }\n",
+		"export declare namespace Orders {\n  export interface Point {\n    lat: number;\n    lng: number;\n  }\n}\n",
+		"export declare namespace GeoUnits {\n  export const Unit: {\n",
+		"move(args: { to: Geo.Point; unit?: GeoUnits.Unit | null; near: Orders.Point }, options?: CallOptions): Promise<Geo.Point>;",
 	)
 	if _, err := rpcargs.Check([]byte(`{"to": {"x": 1, "y": 2}, "unit": 1, "near": {"lat": 0, "lng": 0}}`), schemaJSON(m), "orders.move"); err != nil {
 		t.Error(err)
@@ -187,9 +188,9 @@ fn total(files: [File]) Int64 { Int64::from(0) }
 		"  mask: Uint64?,\n",
 	)
 	contains(t, "rpc.d.ts", dts,
-		"export interface File {\n  flags: number[];\n  mode: number;\n  offset: number | null;\n  raw: string /* base64 */;\n  scale: number;\n  size: number;\n  totals: Record<string, number>;\n}\n",
-		"stat(args: { size: number; small: number; wide: number; count: number; tiny: number; mask?: number | null; like: File }, options?: CallOptions): Promise<File>;",
-		"total(args: { files: File[] }, options?: CallOptions): Promise<number>;",
+		"  export interface File {\n    flags: number[];\n    mode: number;\n    offset: number | null;\n    raw: string /* base64 */;\n    scale: number;\n    size: number;\n    totals: Record<string, number>;\n  }\n",
+		"stat(args: { size: number; small: number; wide: number; count: number; tiny: number; mask?: number | null; like: Orders.File }, options?: CallOptions): Promise<Orders.File>;",
+		"total(args: { files: Orders.File[] }, options?: CallOptions): Promise<number>;",
 	)
 
 	raw := schemaJSON(m)
@@ -231,5 +232,118 @@ fn address(at: Uintptr) Int { 1 }
 `})
 	if want := `shop/rpc/orders::address: parameter at: type "Uintptr" cannot be sent as JSON`; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("got %v, want %s", err, want)
+	}
+}
+
+// Every wire type is named by its module's namespace, whatever the order of
+// the procedures that reach it.
+func TestWireTypeNamespaces(t *testing.T) {
+	files := withFiles(geometryFiles, map[string]string{
+		"app/orders.ard":       "struct Line { sku: Str }\n",
+		"app/models/views.ard": "struct Card { title: Str }\nenum Tone { calm, loud }\n",
+		"app/rpc/orders.ard": `
+use geo
+use shop/orders
+use shop/models/views
+
+enum Size { small, large }
+struct Order { lines: [orders::Line], size: Size }
+
+fn place(order: Order) Int { 1 }
+fn card() views::Card { views::Card{title: "a"} }
+fn tone(tone: views::Tone) geo::Thing { geo::Thing{n: 1} }
+`,
+		"app/rpc/users.ard": `
+use shop/models/views
+
+struct Line { name: Str }
+
+fn line() Line { Line{name: "a"} }
+fn card() views::Card { views::Card{title: "b"} }
+`,
+	})
+	_, m, err := loadTestFiles(t, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	js, dts, err := generateClient(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, "rpc.d.ts", dts,
+		// rpc/orders.ard and orders.ard share Orders.
+		"export declare namespace Orders {\n  export interface Order {\n    lines: Orders.Line[];\n    size: Orders.Size;\n  }\n",
+		"  export interface Line {\n    sku: string;\n  }\n",
+		"export declare namespace ModelsViews {\n  export interface Card {\n",
+		"export declare namespace Users {\n  export interface Line {\n    name: string;\n  }\n}\n",
+		// A package the app doesn't depend on directly: its path within that package.
+		"export declare namespace Base {\n  export interface Thing {\n",
+		"  place(args: { order: Orders.Order }, options?: CallOptions): Promise<number>;\n",
+		"  tone(args: { tone: ModelsViews.Tone }, options?: CallOptions): Promise<Base.Thing>;\n",
+		"  line(args?: {}, options?: CallOptions): Promise<Users.Line>;\n",
+	)
+	contains(t, "rpc.js", js,
+		"export const Orders = Object.freeze({\n  Size: Object.freeze({\n    small: 0,\n    large: 1,\n  }),\n});\n",
+		"export const ModelsViews = Object.freeze({\n  Tone: Object.freeze({\n",
+	)
+	// Namespaces without enums have no value.
+	if strings.Contains(js, "export const Users") || strings.Contains(js, "export const Base") {
+		t.Errorf("rpc.js declares a namespace without enums:\n%s", js)
+	}
+
+	// Reversing the procedures changes no name.
+	for i, j := 0, len(m.Procs)-1; i < j; i, j = i+1, j-1 {
+		m.Procs[i], m.Procs[j] = m.Procs[j], m.Procs[i]
+	}
+	_, reversed, err := generateClient(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Orders.Order", "Orders.Line", "Users.Line", "ModelsViews.Card", "ModelsViews.Tone", "Base.Thing"} {
+		if strings.Count(reversed, name) != strings.Count(dts, name) {
+			t.Errorf("%s: %d uses, %d after reversing the procedures", name, strings.Count(dts, name), strings.Count(reversed, name))
+		}
+	}
+}
+
+func TestWireTypeNamespaceClashes(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		want  string
+	}{
+		{
+			"two modules of one namespace with one type name",
+			map[string]string{
+				"app/orders.ard":     "struct Line { sku: Str }\n",
+				"app/rpc/orders.ard": "use shop/orders as o\n\nstruct Line { n: Int }\n\nfn a() o::Line { o::Line{sku: \"a\"} }\nfn b() Line { Line{n: 1} }\n",
+			},
+			"wire types shop/orders::Line and shop/rpc/orders::Line would both be Orders.Line in TypeScript; rename one",
+		},
+		{
+			"a namespace the client already exports",
+			map[string]string{
+				"app/rpc_error.ard":  "struct Detail { n: Int }\n",
+				"app/rpc/orders.ard": "use shop/rpc_error\n\nfn a() rpc_error::Detail { rpc_error::Detail{n: 1} }\n",
+			},
+			"the wire types of module shop/rpc_error would be namespace RpcError in TypeScript, which is already the client's own RpcError; rename the module",
+		},
+		{
+			"a type parameter named like a namespace",
+			map[string]string{
+				"app/rpc/orders.ard": "struct Box { item: $Orders }\n\nfn a() Box<Int> { Box{item: 1} }\n",
+			},
+			"type parameter Orders of Orders.Box hides the TypeScript namespace Orders; rename it",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, m, err := loadTestFiles(t, tc.files)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := generateClient(m); err == nil || err.Error() != tc.want {
+				t.Errorf("got %v\nwant %s", err, tc.want)
+			}
+		})
 	}
 }

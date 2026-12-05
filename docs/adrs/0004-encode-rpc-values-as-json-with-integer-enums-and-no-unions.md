@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Amended by [0018](./0018-send-fixed-width-numbers-as-json-numbers.md), which adds Ard's fixed-width numbers (`Int64` and others) as JSON numbers.
+Accepted. Amended by [0018](./0018-send-fixed-width-numbers-as-json-numbers.md), which adds Ard's fixed-width numbers (`Int64` and others) as JSON numbers. Amended by [0020](./0020-name-wire-types-by-module-namespace.md), which names wire types by their module's namespace.
 
 ## Context
 

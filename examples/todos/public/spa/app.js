@@ -1,5 +1,5 @@
 // @ts-check
-import { todos, Priority, RpcError } from "/_dope/rpc.js";
+import { todos, Todos, RpcError } from "/_dope/rpc.js";
 
 const list = /** @type {HTMLUListElement} */ (document.querySelector("#list"));
 const form = /** @type {HTMLFormElement} */ (document.querySelector("#add"));
@@ -7,12 +7,12 @@ const search = /** @type {HTMLInputElement} */ (document.querySelector("#search"
 const error = /** @type {HTMLElement} */ (document.querySelector("#error"));
 const stats = /** @type {HTMLElement} */ (document.querySelector("#stats"));
 
-const priorityName = Object.fromEntries(Object.entries(Priority).map(([name, value]) => [value, name]));
+const priorityName = Object.fromEntries(Object.entries(Todos.Priority).map(([name, value]) => [value, name]));
 const report = (/** @type {unknown} */ e) => {
   error.textContent = e instanceof RpcError ? `RPC failed (${e.status}): ${e.message}` : String(e);
 };
 
-/** @param {import("/_dope/rpc.js").Todo[]} items */
+/** @param {import("/_dope/rpc.js").Todos.Todo[]} items */
 function renderList(items) {
   list.replaceChildren(...items.map((todo) => {
     const li = document.createElement("li");
@@ -41,7 +41,7 @@ search.oninput = () => {
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const data = new FormData(form);
-  const priority = Priority[/** @type {keyof typeof Priority} */ (data.get("priority"))];
+  const priority = Todos.Priority[/** @type {keyof typeof Todos.Priority} */ (data.get("priority"))];
   try {
     const result = await todos.add({ todo: { title: String(data.get("title")), priority, note: null } });
     if (result.err) {

@@ -16,6 +16,7 @@ same functions directly, as ordinary Ard functions.
 - [Bad input](#bad-input)
 - [Content type](#content-type)
 - [TypeScript](#typescript)
+  - [TypeScript names](#typescript-names)
 - [Ard notes](#ard-notes)
 
 ## Procedures
@@ -108,13 +109,14 @@ names the procedure and parameter, for example
 
 ## Calling from the browser
 
-The client is a plain ES module with one namespace per rpc module. No build
-step is needed:
+The client is a plain ES module with one object per rpc module, holding its
+procedures, and one namespace per module for its types and enums (see
+[TypeScript names](#typescript-names)). No build step is needed:
 
 ```js
-import { notes, Priority, RpcError } from "/_dope/rpc.js";
+import { notes, Notes, RpcError } from "/_dope/rpc.js";
 
-const result = await notes.add({ note: { title: "Milk", priority: Priority.normal } });
+const result = await notes.add({ note: { title: "Milk", priority: Notes.Priority.normal } });
 if (result.err !== undefined) {
   showError(result.err.field, result.err.message);
 } else {
@@ -254,8 +256,8 @@ example the signed-in user set by middleware (see
 | `Any` | any JSON value | `unknown` |
 | `T?` | value or `null` | `T \| null` |
 | `#json(omit: none)` field | absent when none | `field?: T` |
-| struct | object, honoring `#json` | `interface` |
-| generic struct `Page<Note>` | object | `interface Page<T>`, used as `Page<Note>` |
+| struct `notes::Note` | object, honoring `#json` | `interface Notes.Note` |
+| generic struct `Page<Note>` | object | `interface Notes.Page<T>`, used as `Notes.Page<Notes.Note>` |
 | enum | integer discriminant | `0 \| 1 \| 2`, plus a `const` object of names |
 | union | not supported | |
 
@@ -264,7 +266,7 @@ example the signed-in user set by middleware (see
   `search(args?: { query?: string | null })`. The arguments object is
   optional when every parameter is.
 - **Enums** are integers on the wire. The client exports a frozen object
-  per enum, so code reads `Priority.high` rather than `2`. Enum values are
+  per enum, so code reads `Notes.Priority.high` rather than `2`. Enum values are
   positional: reordering or inserting variants changes them.
 - **`#json`** field attributes rename fields (`#json(name: "displayName")`),
   leave out absent optional fields (`#json(omit: none)`), or skip them
@@ -310,16 +312,18 @@ fn notes_page(after: Int?, limit: Int) Page<Note> { ... }
 ```
 
 ```ts
-export interface Page<T> { items: T[]; next: number | null; }
-notes_page(args: { after?: number | null; limit: number }, options?: CallOptions): Promise<Page<Note>>;
+export declare namespace Notes {
+  export interface Page<T> { items: T[]; next: number | null; }
+}
+notes_page(args: { after?: number | null; limit: number }, options?: CallOptions): Promise<Notes.Page<Notes.Note>>;
 ```
 
 Types from dependency packages work too. `gen/rpc.ard` imports them by the
-name the app's `ard.toml` gives the package (`use geometry/units`). A type
-from a package the app doesn't depend on directly, reached through a
-dependency, can be returned but not taken as a parameter; add that package to
-`ard.toml` to take it. When a dependency's type has the same name as one of
-the app's, the client prefixes the dependency's with its module path.
+name the app's `ard.toml` gives the package (`use geometry/units`), and the
+client names them by that path (`GeometryUnits.Unit`). A type from a package
+the app doesn't depend on directly, reached through a dependency, can be
+returned but not taken as a parameter; add that package to `ard.toml` to
+take it.
 
 ## Unions
 
@@ -412,6 +416,36 @@ types:
 ```
 
 `dope new` writes this file. Run `tsc -p .` after `dope gen` to check.
+
+### TypeScript names
+
+Every struct and enum is declared in its module's namespace, named after the
+module's path within the app without a leading `rpc/`, in PascalCase:
+
+| Ard type | TypeScript |
+|---|---|
+| `Note` in `rpc/notes.ard` | `Notes.Note` |
+| `Card` in `models/views.ard` | `ModelsViews.Card` |
+| `Point` in the `geometry` dependency | `Geometry.Point` |
+| `Unit` in its `geometry/units` module | `GeometryUnits.Unit` |
+
+```ts
+import { notes, Notes, type ModelsViews } from "./gen/rpc";
+
+type Note = Notes.Note;                     // an alias, if it's used often
+const urgent: Notes.Priority = Notes.Priority.high;
+```
+
+- A name depends only on the type's module and Ard name, never on the order
+  of procedures.
+- `notes` holds the procedures and `Notes` the types.
+- A namespace with enums is also an object holding them. One with only
+  types has no value, so with `verbatimModuleSyntax` (Vite's TypeScript
+  templates) import it with `type`, as `ModelsViews` above.
+- `rpc/notes.ard` and `notes.ard` share `Notes`. If both define a type of the
+  same name, `dope gen` fails and names them; rename one. It also fails when
+  a namespace would take one of the client's own names, such as `RpcError`
+  from `rpc_error.ard`.
 
 A [bundled frontend](frontend.md) imports the copy in `web/src/gen/` by a
 relative path and needs no mapping; `dope build` type-checks it.

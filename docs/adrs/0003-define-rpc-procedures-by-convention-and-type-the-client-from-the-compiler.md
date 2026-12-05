@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. Amended by [0020](./0020-name-wire-types-by-module-namespace.md), which names wire types by their module's namespace.
 
 ## Context
 
