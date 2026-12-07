@@ -1,5 +1,9 @@
 # Security and authentication
 
+Start with Defaults from Dram and the guard for the kind of route you serve.
+Use CORS only when a browser client runs on another origin. For sign-in,
+Authentication shows how a cookie session reaches a page or procedure.
+
 - [Defaults from Dram](#defaults-from-dram)
 - [Cross-origin clients (CORS)](#cross-origin-clients-cors)
 - [RPC procedures](#rpc-procedures)
@@ -109,7 +113,7 @@ Start every Datastar route that changes state (POST, PUT, PATCH, DELETE) with
 ```ard
 app.post("/todos/:id/toggle", fn(request: dram::Request, response: &mut dram::Response) {
   if ds::require_datastar(request, response) {
-    ...
+    // Validate the input, perform the update, and send the patch.
   }
 })
 ```
@@ -174,6 +178,9 @@ redirect helpers: `request.cookie`, `response.set_cookie`, `clear_cookie`,
 ```ard
 // auth.ard
 use ard/unsafe
+
+use dope
+use dope/html as h
 use dram
 use dram/context
 use go:crypto/rand
@@ -277,10 +284,26 @@ fn middleware(sessions: Sessions) dram::Middleware {
   }
 }
 
-fn register(app: &mut dram::App, sessions: Sessions) {
+fn register(app: &mut dram::App, sessions: Sessions, check_password: fn(Str, Str) User?) {
+  app.get("/login", fn(request: dram::Request, response: &mut dram::Response) {
+    let next = request.query("next").and_then(dram::local_path).or("/")
+    dope::page(response, h::document("Sign in", body: [h::main(children: [
+      h::h1(text: "Sign in"),
+      h::form(action: "/login", method: "post", children: [
+        h::label(for_: "name", text: "Name"),
+        h::input(id: "name", name: "name", autocomplete: "username", required: true),
+        h::label(for_: "password", text: "Password"),
+        h::input(id: "password", name: "password", type_: "password", autocomplete: "current-password", required: true),
+        h::input(type_: "hidden", name: "next", value: next),
+        h::button(type_: "submit", text: "Sign in"),
+      ]),
+    ])]))
+  })
   app.post("/login", fn(request: dram::Request, response: &mut dram::Response) {
     let form = url::ParseQuery(Str::from(request.body)).or([:])
-    match check_password(form) {
+    let name = form.get("name").or([]).at(0).or("")
+    let password = form.get("password").or([]).at(0).or("")
+    match check_password(name, password) {
       user => {
         response.set_cookie("session", sessions.start(user), max_age: session_seconds, secure: true)
         let next = form.get("next").or([]).at(0).and_then(dram::local_path)
@@ -298,21 +321,26 @@ fn register(app: &mut dram::App, sessions: Sessions) {
     response.redirect("/login")
   })
 }
-
-// Yours: look the user up and verify the password with bcrypt or argon2,
-// compared in constant time.
-private fn check_password(form: [Str: [Str]]) User? {
-  ...
-}
 ```
 
+Supply a `check_password` function from your app. It looks up the account,
+verifies its password hash with a password-hashing library, and only returns
+`User` on success. Rate-limit sign-in attempts before calling it. Register
+the following inside `main`, with `auth` imported from your app package:
+
 ```ard
-// main.ard
 let sessions = auth::Sessions::new()
 app.use(auth::middleware(sessions))
-auth::register(app, sessions)
+auth::register(app, sessions, check_password)
+```
 
-// rpc/me.ard: `request` is injected by the generated handler, not sent
+Any procedure can read the user set by middleware. For example, add
+`rpc/me.ard` (replace `myapp` with your package name):
+
+```ard
+use dram
+use myapp/auth
+
 fn whoami(request: dram::Request) Str {
   match auth::current_user(request) {
     user => user.name,

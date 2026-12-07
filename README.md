@@ -74,73 +74,14 @@ fn main() {
 }
 ```
 
-## Features
-
-- **Typed RPC.** Every public function in `rpc/<module>.ard` is
-  `POST /_rpc/<module>.<function>`. `dope gen` reads the checked program
-  through the Ard compiler and writes the server glue, a browser ES module,
-  and TypeScript types. Arguments are checked against their Ard types before
-  your code runs. See [docs/rpc.md](docs/rpc.md).
-- **HTML and Datastar.** `dope/html` builds escaped HTML from plain Ard
-  functions, and `dope/datastar` adds Datastar attributes, actions, signals,
-  and patch responses. See [docs/html-datastar.md](docs/html-datastar.md).
-- **Frontends.** A `web/` folder with a `package.json` is a bundled
-  frontend: React, Solid, Vue, Svelte, or plain TypeScript, built by Vite
-  with dope's configuration, hot-updated under `dope dev`, and embedded in
-  the binary. See [docs/frontend.md](docs/frontend.md).
-- **Live updates.** `live::Hub` broadcasts changes. Datastar pages stay live
-  over an event stream, and an rpc function returning `live::Watch<T>`
-  becomes a typed subscription in the client. See [docs/live.md](docs/live.md).
-- **Static export.** `dope export` crawls the app into files for any static
-  host. Markdown is the app's choice of library, such as goldmark, called
-  directly from Ard. See [docs/static-export.md](docs/static-export.md).
-- **Security.** Dram's security headers and cross-origin protection are on
-  by default. Generated RPC routes add their own CSRF guard, and
-  `ds::require_datastar` adds one to Datastar routes. A frontend on another
-  origin is allowed with Dram's `app.cors(...)` and
-  `configure({ baseUrl, credentials })` in the client. The guide includes a
-  cookie-session sign-in example. See
-  [docs/security-auth.md](docs/security-auth.md).
-- **Production.** `dope::listen` reads `$PORT` and `$HOST`, logs requests,
-  compresses text, serves embedded files with ETags, answers health checks,
-  and shuts down gracefully. See [docs/production.md](docs/production.md).
-- **Tooling.** `dope dev` rebuilds and reloads on change and shows build
-  errors in the browser. See [docs/cli.md](docs/cli.md).
-
-## Limitations
-
-- Ard unions can't be RPC parameters or results. Use a struct with a kind
-  field (an enum) instead.
-- Enums cross the wire as their integer discriminants, not by name.
-- Numbers cross the wire as JSON numbers, so integers beyond 2^53 lose
-  precision in the browser. Send 64-bit IDs as `Str`.
-- `live::Hub` broadcasts within one process. Several instances of an app
-  don't see each other's publishes.
-
 ## Documentation
 
-Guides:
+Start with the [documentation index](docs/README.md), or follow
+[Getting started](docs/getting-started.md) to build a scorekeeper and keep two
+tabs in sync. The [examples](examples/) include todos (Datastar and typed
+RPC), notes (a bundled React frontend), and a blog (static export).
 
-- [RPC](docs/rpc.md)
-- [HTML and Datastar](docs/html-datastar.md)
-- [Live updates](docs/live.md)
-- [Frontends](docs/frontend.md)
-- [Static export](docs/static-export.md)
-- [Security and authentication](docs/security-auth.md)
-- [Production](docs/production.md)
-- [CLI](docs/cli.md)
-
-For contributors:
-
-- [Internals](docs/internals.md): how code generation, argument checking,
-  and the tooling work.
-- [Architecture decision records](docs/adrs/)
-- [CONTRIBUTING.md](CONTRIBUTING.md)
-
-The examples in [examples/](examples/) are a todo app with both a Datastar
-and a typed-RPC frontend ([examples/todos](examples/todos)), a notes app with
-a bundled React frontend ([examples/notes](examples/notes)), and a small blog
-exported to static files ([examples/site](examples/site)).
+See [CONTRIBUTING.md](CONTRIBUTING.md) if you are working on dope itself.
 
 ## License
 

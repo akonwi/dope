@@ -3,7 +3,9 @@
 Pages are Ard functions that return `h::Html`, built with `dope/html`.
 `dope/datastar` makes them interactive with [Datastar](https://data-star.dev):
 attributes in the page, and patches the server sends back. A full page and
-every patch render through the same functions.
+every patch can render through the same functions. Start with Components
+and Documents and layouts to build a page. Read Datastar to add an action,
+and Escaping before passing data from outside the app to a component.
 
 - [Components](#components)
 - [Elements and attributes](#elements-and-attributes)
@@ -51,8 +53,9 @@ interpolation (`"{html}"`) does the same.
 
 ## Elements and attributes
 
-Elements take only optional named arguments, in any order. Every element
-takes:
+Element helpers take optional named arguments in any order. Void elements
+(`input`, `img`, `link`, and `meta`) accept all the arguments below except
+`children` and `text`. The `br` and `hr` helpers take no arguments.
 
 | Argument | |
 |---|---|
@@ -80,7 +83,8 @@ Elements with attributes of their own take them by name:
   `details(open:)`, `blockquote(cite:)`, `time(datetime:)`
 
 Boolean attributes (`checked`, `disabled`, ...) render only when true;
-numbers (`rows`, `width`, ...) are `Int`.
+`rows`, `width`, and similar counts take `Int`. Input bounds (`min`, `max`,
+and `step`) take `Str`. See the [element signatures](api.md#documents-and-elements).
 
 There are functions for text (`p`, `span`, `em`, `strong`, `small`, `b`,
 `i`, `h1`–`h6`), lists (`ul`, `ol`, `li`, `dl`, `dt`, `dd`), sectioning
@@ -231,7 +235,8 @@ ds::get("/search", query: ["page": "2"])                 // @get('/search?page=2
 ds::on("input__debounce.200ms", ds::get("/search"))      // Datastar modifiers go in the event name
 ```
 
-Datastar sends the page's signals with every action.
+Datastar's default JSON actions send public signals. Underscore-prefixed
+signals such as `_rev` stay in the browser unless you change the signal filter.
 
 ### Signals
 
@@ -255,12 +260,18 @@ fn initial() Signals {
 
 fn read(request: dram::Request) Signals {
   mut signals = initial()
-  let _ = ds::read_signals(request, &mut signals)   // malformed signals: keep the initial values
-  signals
+  match ds::read_signals(request, &mut signals) {
+    ok => signals,
+    err => initial(),
+  }
 }
 
 // in the page: h::main(attrs: [ds::signals(initial())], ...)
 ```
+
+Decoding can partially update the target before returning an error. The read
+above discards that partial value. On a write route, reject malformed signals
+with 400 before changing state.
 
 ### Replies
 
@@ -295,11 +306,19 @@ app.delete("/todos/:id", fn(request: dram::Request, response: &mut dram::Respons
 
 app.post("/todos", fn(request: dram::Request, response: &mut dram::Response) {
   if ds::require_datastar(request, response) {
-    let _ = todos::add(todos::NewTodo{title: read(request).title, priority: todos::Priority::normal})
-    response.sse(fn(stream) {                             // several
-      ds::patch_elements(stream, h::fragment([todo_list(todos::list()), stats(todos::stats())]))
-      ds::patch_signals(stream, ["title": ""])
-    })
+    mut signals = initial()
+    match ds::read_signals(request, &mut signals) {
+      ok => {
+        match todos::add(todos::NewTodo{title: signals.title, priority: todos::Priority::normal}) {
+          ok(_) => response.sse(fn(stream) {
+            ds::patch_elements(stream, h::fragment([todo_list(todos::list()), stats(todos::stats())]))
+            ds::patch_signals(stream, ["title": ""])
+          }),
+          err(problem) => ds::respond_signals(response, ["error": problem.message]),
+        }
+      },
+      err(_) => response.text(400, "Invalid signals"),
+    }
   }
 })
 ```

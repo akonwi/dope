@@ -5,7 +5,9 @@ Preact, or plain TypeScript, with npm packages and hot updates while you
 work. dope runs [Vite](https://vite.dev) for it with its own configuration,
 so the app has no Vite config, and `dope dev`, `dope build`, and
 `dope export` handle the rest. The frontend is compiled into the same
-binary as the server.
+binary as the server. Start with Layout and Pages to set up `web/`. Read
+Development for the edit loop, and Serving if the browser routes requests
+that Dram does not match.
 
 - [Layout](#layout)
 - [Pages](#pages)
@@ -17,7 +19,7 @@ binary as the server.
 - [Plugins and settings](#plugins-and-settings)
 - [Packages](#packages)
 - [Static export](#static-export)
-- [Limits](#limits)
+- [Limitations](#limitations)
 
 ## Layout
 
@@ -199,8 +201,8 @@ HEAD that no route matched:
 dope::bundle(app, frontend, not_found: pages::not_found)
 ```
 
-An app with `web/index.html` serves it for every navigation it doesn't
-route, so the frontend shows its own not-found view. `not_found` renders for
+An app with `web/index.html` serves it for unmatched navigations
+when there is no nearer page, so the frontend shows its own not-found view. `not_found` renders for
 other requests, and for paths outside every page's folder.
 
 `bundle` replaces `mount_static`: `public/` is part of the bundle. Like
@@ -275,7 +277,7 @@ to serve the page instead, for example a Netlify `_redirects` line
 `/admin/*  /admin/index.html  200`, or link only to the pages' own URLs. See
 [static export](static-export.md).
 
-## Limits
+## Limitations
 
 - Pages are `index.html` files. A page at `/about.html` is
   `web/about/index.html`, at `/about/`.

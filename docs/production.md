@@ -1,7 +1,9 @@
 # Production
 
-`dope build` produces one binary with `public/`, the generated client, and
-Datastar inside. Run it with `PORT` set; `dope::listen` handles the rest.
+`dope build` produces one binary. The app embeds the assets it uses, such as
+`public/`, the generated client, and the Datastar script. Start with Build and
+run. Use the sections below to configure the server, check its health, or
+serve it behind a reverse proxy.
 
 - [Build and run](#build-and-run)
 - [`dope::listen`](#dopelisten)
@@ -186,11 +188,8 @@ dope::bundle(app, frontend, not_found: pages::not_found)
 - Files under `/assets/`, named by content hash, get
   `Cache-Control: public, max-age=31536000, immutable`. Other files,
   `index.html` included, get an ETag and `no-cache`, as above.
-- A page navigation to a path that is neither a route nor a file gets the
-  nearest `index.html` above it, for client-side routes. For requests
-  without `Sec-Fetch-Mode`, the fallback requires both `Accept: text/html`
-  and a last path segment without an extension. Other requests get a 404,
-  rendered by `not_found` when given.
+- For unmatched requests, see the [frontend routing rules](frontend.md#pages)
+  to determine when the bundle serves a page and when it returns 404.
 
 ## Trailing slashes
 

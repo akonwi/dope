@@ -6,7 +6,7 @@ dope gen    [app-dir]
 dope build  [app-dir] [--out FILE] [-- ARD-BUILD-FLAGS...]
 dope dev    [app-dir] [--port N] [--host HOST]
 dope export [app-dir] [--out DIR] [--route PATH]...
-dope version
+dope version   # also: dope --version
 ```
 
 `app-dir` defaults to the current directory. It must hold an `ard.toml`

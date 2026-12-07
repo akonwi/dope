@@ -2,7 +2,9 @@
 
 `dope export` turns an app into a folder of files for any static host. It
 covers blogs, documentation, and other sites that need no server at request
-time, written as an ordinary dope app.
+time, written as an ordinary dope app. Start with Exporting to build a
+`dist/` directory. Read Routes and links when the crawler misses a page or
+reports a broken link.
 
 - [Exporting](#exporting)
 - [Routes and links](#routes-and-links)
@@ -122,28 +124,29 @@ binary.
 status 404 for paths that are neither routes nor files. A route can render it
 too, for a missing slug:
 
+For example, define the handler in `pages.ard`:
+
 ```ard
 use dope
+use dope/html as h
 use dram
 
 fn not_found(request: dram::Request, response: &mut dram::Response) {
-  dope::page(response, layout("Not found", [], [h::h1(text: "Not found")]))
+  dope::page(response, h::document("Not found", body: [h::h1(text: "Not found")]))
 }
-
-// main.ard
-dope::mount_static(app, public, not_found: pages::not_found)
-
-// a route
-app.get("/posts/:slug/", fn(request: dram::Request, response: &mut dram::Response) {
-  match content::find(request.param("slug").or("")) {
-    post => dope::page(response, post_page(post)),
-    _ => {
-      not_found(request, response)
-      response.status = 404
-    },
-  }
-})
 ```
+
+In `main`, with your app's `pages` module imported, pass the handler when
+you [mount the embed](production.md#static-files-and-caching):
+
+```ard
+dope::mount_static(app, public, not_found: pages::not_found)
+```
+
+To reuse it in a matched route, call `not_found(request, response)` and
+then set `response.status = 404`. The mount does this for unmatched paths;
+a matched route is responsible for its own status. See the post route in
+[examples/site/pages.ard](../examples/site/pages.ard).
 
 When the app answers unknown paths with an HTML 404, the export writes it to
 `404.html`, which most static hosts serve for missing paths. The export
@@ -202,7 +205,8 @@ inject markup. Anything more is the app's choice:
 - **Trusted HTML**: `html.WithUnsafe()` from goldmark's `renderer/html`
   keeps raw HTML. Ard can't call it directly, so return the configured
   converter from a small Go file in the app's `ffi/`, imported as
-  `use go:myapp/ffi`. Only use it for Markdown you wrote:
+  `use go:myapp/ffi` (replace `myapp` with the module path in `go.mod`).
+  Only use it for Markdown you wrote:
 
   ```go
   // ffi/markdown.go
@@ -240,9 +244,8 @@ fn post_source(slug: Str) Str? {
 }
 ```
 
-[examples/site](../examples/site) does all of this in
-[markdown.ard](../examples/site/markdown.ard), with simple `key: value`
-front matter.
+[examples/site/markdown.ard](../examples/site/markdown.ard) uses default
+goldmark rendering and simple `key: value` front matter.
 
 ## Example
 

@@ -2,10 +2,13 @@
 
 Every public top-level function in `rpc/<module>.ard` is a procedure that
 browser code can call through a generated, typed client. Pages call the
-same functions directly, as ordinary Ard functions.
+same functions directly, as ordinary Ard functions. Start with Procedures
+and Calling from the browser. Use Types on the wire to design a signature,
+and Bad input to interpret a rejected call.
 
 - [Procedures](#procedures)
 - [Calling from the browser](#calling-from-the-browser)
+- [Request headers](#request-headers)
 - [Calling from another origin](#calling-from-another-origin)
 - [Calling from Ard](#calling-from-ard)
 - [Injected parameters](#injected-parameters)
@@ -222,6 +225,7 @@ Procedures are ordinary functions, so a page imports the module and calls
 them with no HTTP involved:
 
 ```ard
+use dope/html as h
 use myapp/rpc/notes
 
 fn heading() h::Html {
@@ -280,8 +284,8 @@ example the signed-in user set by middleware (see
   they're checked against their width: `Int8` takes -128 to 127, `Uint`
   takes no negatives, and integer types take no fractions. `Uintptr` can't
   cross the wire.
-- **Large integers.** A JavaScript `number` holds integers exactly only up
-  to 2^53 (`Number.MAX_SAFE_INTEGER`, 9007199254740991). `Int`, `Int64`,
+- **Large integers.** A JavaScript `number` holds integers exactly only through
+  `Number.MAX_SAFE_INTEGER` (2^53 − 1, or 9007199254740991). `Int`, `Int64`,
   `Uint` and `Uint64` values beyond that, such as random 64-bit IDs, lose
   precision in the browser and come back changed. Send such values as `Str`.
 - Map keys must be `Str` or `Int`. Private structs and enums, functions, and
@@ -293,7 +297,7 @@ example the signed-in user set by middleware (see
 |---|---|---|
 | `T` | `{"ok": value}` | `Promise<T>` |
 | `Void` | `{"ok": null}` | `Promise<void>` |
-| `T!E` | `{"ok": value}` or `{"err": error}` | `Promise<{ ok: T } \| { err: E }>` |
+| `T!E` | `{"ok": value}` or `{"err": error}` | `Promise<{ ok: T; err?: never } \| { err: E; ok?: never }>` |
 
 Domain errors are values, returned with status 200: use `T!E` for failures
 the caller should handle, such as validation. TypeScript narrows the result
@@ -312,7 +316,9 @@ struct Page {
   next: Int?,
 }
 
-fn notes_page(after: Int?, limit: Int) Page<Note> { ... }
+fn notes_page(after: Int?, limit: Int) Page<Note> {
+  Page{items: [], next: Maybe::new()}
+}
 ```
 
 ```ts
@@ -434,7 +440,7 @@ module's path within the app without a leading `rpc/`, in PascalCase:
 | `Unit` in its `geometry/units` module | `GeometryUnits.Unit` |
 
 ```ts
-import { notes, Notes, type ModelsViews } from "./gen/rpc";
+import { notes, Notes } from "./gen/rpc";
 
 type Note = Notes.Note;                     // an alias, if it's used often
 const urgent: Notes.Priority = Notes.Priority.high;
@@ -445,7 +451,7 @@ const urgent: Notes.Priority = Notes.Priority.high;
 - `notes` holds the procedures and `Notes` the types.
 - A namespace with enums is also an object holding them. One with only
   types has no value, so with `verbatimModuleSyntax` (Vite's TypeScript
-  templates) import it with `type`, as `ModelsViews` above.
+  templates) use a type-only import, such as `import type { ModelsViews } from "./gen/rpc"`.
 - `rpc/notes.ard` and `notes.ard` share `Notes`. If both define a type of the
   same name, `dope gen` fails and names them; rename one. It also fails when
   a namespace would take one of the client's own names, such as `RpcError`
@@ -461,10 +467,14 @@ relative path and needs no mapping; `dope build` type-checks it.
 - `if` can't initialize a `let` (it works as a function's last expression);
   use `match` on a `Bool` instead.
 - `Str` has no ordering operators. Sort strings with `strings::Compare` from
-  `go:strings`:
+  `go:strings` and sort a mutable list:
 
   ```ard
-  notes.sort(fn(a: Note, b: Note) Bool {
-    strings::Compare(a.title, b.title) < 0
-  })
+  use go:strings
+
+  fn sort_notes(notes: &mut [Note]) {
+    notes.sort(fn(a: Note, b: Note) Bool {
+      strings::Compare(a.title, b.title) < 0
+    })
+  }
   ```

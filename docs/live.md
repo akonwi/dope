@@ -3,7 +3,8 @@
 `dope/live` pushes changes to open pages and browser code. A `live::Hub` is
 told when something changes; Datastar pages listen with `live::stream`, and
 rpc functions returning `live::Watch<T>` become typed subscriptions in the
-generated client.
+generated client. Start with Hubs, then choose Live Datastar pages for HTML
+patches or Typed subscriptions for JSON values.
 
 - [Hubs](#hubs)
 - [Live Datastar pages](#live-datastar-pages)
@@ -47,7 +48,7 @@ fn remove(id: Int) {
 ## Live Datastar pages
 
 `live::stream(request, response, hub, render)` keeps a Datastar event stream
-open. It calls `render` now and after every publish, and sends a keepalive
+open. It calls `render` on connect and on each wake-up, and sends a keepalive
 every 15 seconds. `render` returns false when the client is gone, which the
 `ds::patch_*` functions report:
 
@@ -63,7 +64,7 @@ app.get("/todos/live", fn(request: dram::Request, response: &mut dram::Response)
 The page opens the stream when it loads:
 
 ```ard
-h::main(attrs: [ds::init(ds::get("/todos/live"))], children: [...])
+h::main(attrs: [ds::init(ds::get("/todos/live"))], children: [stats(todos::stats())])
 ```
 
 The stream ends when the tab closes or the server shuts down, and Datastar
@@ -92,14 +93,14 @@ app.get("/todos/live", fn(request: dram::Request, response: &mut dram::Response)
 h::main(attrs: [
   ds::init(ds::get("/todos/live")),
   ds::effect("$_rev && {ds::get("/search")}"),
-], children: [...])
+], children: [stats(todos::stats())])
 ```
 
 ## Typed subscriptions
 
 An rpc function returning `live::Watch<T>` is a subscription in the
 generated client instead of a one-shot call. `live::watch(hub, compute)` runs
-`compute` for the current value now and after every publish on `hub`:
+`compute` on connect and when `hub` wakes the subscriber:
 
 ```ard
 // rpc/todos.ard
@@ -112,7 +113,7 @@ fn watch_search(query: Str?) live::Watch<[Todo]> {
 
 ```ts
 // gen/client/rpc.d.ts
-watch_search(args: { query?: string | null } | undefined, onValue: (value: Todo[]) => void,
+watch_search(args: { query?: string | null } | undefined, onValue: (value: Todos.Todo[]) => void,
              options?: WatchOptions): Unsubscribe;
 ```
 
@@ -132,7 +133,7 @@ stop();
   the current value on every (re)connect, and a fresh one after a publish
   that changed it. When `compute` returns what the stream last sent (compared
   as encoded JSON), nothing is sent, so a hub shared by unrelated changes
-  doesn't wake every subscriber with duplicates.
+  can wake subscribers without sending duplicate values.
 - **Arguments are in the URL**, where reverse proxies, CDNs, and access
   logs record them. Don't pass secrets such as tokens or passwords as watch
   arguments. (dope's own request log leaves the query string out.)
@@ -169,4 +170,5 @@ responses or close idle connections sooner than the 15-second keepalive.
 - A hub broadcasts within one process. Several instances of an app behind a
   load balancer don't see each other's publishes.
 - Subscribers recompute after a publish; values in between are skipped
-  during a burst, but the latest is always sent.
+  during a burst. A connected stream sends the latest computed value if it
+  differs from the last value sent.

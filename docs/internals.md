@@ -167,9 +167,6 @@ Arguments are checked against their Ard types before they are decoded
   instead, so a client and server can change an API gradually. Without the
   option, unknown fields are ignored, but a key that differs from a field
   only in case is not unknown to it.
-  (Since Ard 0.49.1 the decoder's options also apply inside `T?`, which
-  includes every top-level argument. Before, Ard's `Maybe` decoded its
-  payload with a fresh `json.Unmarshal` and the option stopped there.)
 
 So `dope gen` describes each procedure's parameters as an `rpcargs.Schema`:
 primitive kinds, lists, maps, `maybe`, and references into a table of named
@@ -361,11 +358,10 @@ root of an Ard package doesn't affect Ard. The CLI's `go.mod` replaces that
 module with `../..`, so the CLI always reads the version and Ard constraint of
 the checkout it is built from.
 
-The compiler's Go module, `github.com/akonwi/ard/compiler`, exists from Ard
-0.49.0 (tagged `compiler/vX.Y.Z` alongside `vX.Y.Z`), which is also the first
-release with `ProjectInfo.ImportPath`. Its `checker` and `air` packages are
-compiler internals with no stability promise, so the CLI pins one version and
-checks the installed `ard` against dope's minimum separately.
+The compiler's `checker` and `air` packages are compiler internals with no
+stability promise. The CLI pins the compiler module in
+[`cmd/dope/go.mod`](../cmd/dope/go.mod) and checks the installed `ard` against
+the minimum in [`ard.toml`](../ard.toml) separately.
 
 ## Go code and dependencies
 
