@@ -1,0 +1,189 @@
+// The docs: which Markdown files are pages, in what order, and how links
+// between them become site URLs. The Markdown is read from the repository
+// at request time (see `root`), so `dope dev` shows edits on reload and
+// `dope export` writes the current text.
+use go:html as gohtml
+use go:os
+use go:path
+use go:path/filepath
+use go:regexp
+use go:strings
+
+// A page: its URL and the file it renders, relative to the repository root.
+struct Page {
+  url: Str,
+  file: Str,
+  // The label in the navigation.
+  label: Str,
+}
+
+struct Section {
+  title: Str,
+  pages: [Page],
+}
+
+// The repository root, relative to the site's directory, or DOPE_DOCS_ROOT.
+fn root() Str {
+  match os::Getenv("DOPE_DOCS_ROOT") {
+    "" => "..",
+    set => set,
+  }
+}
+
+// Files that are not rendered here, including decision records, live on GitHub.
+let repo_url = "https://github.com/akonwi/dope"
+
+fn page(url: Str, file: Str, label: Str) Page {
+  Page{
+    url: url,
+    file: file,
+    label: label,
+  }
+}
+
+fn sections() [Section] {
+  [
+    Section{
+      title: "Start",
+      pages: [
+        page("/docs/", "docs/README.md", "Overview"),
+        page("/docs/concepts/", "docs/concepts.md", "Concepts"),
+        page("/docs/getting-started/", "docs/getting-started.md", "Getting started"),
+      ],
+    },
+    Section{
+      title: "Guides",
+      pages: [
+        page("/docs/rpc/", "docs/rpc.md", "Typed RPC"),
+        page("/docs/html-datastar/", "docs/html-datastar.md", "HTML and Datastar"),
+        page("/docs/live/", "docs/live.md", "Live updates"),
+        page("/docs/frontend/", "docs/frontend.md", "Frontends"),
+        page("/docs/static-export/", "docs/static-export.md", "Static export"),
+        page("/docs/security-auth/", "docs/security-auth.md", "Security and authentication"),
+        page("/docs/production/", "docs/production.md", "Production"),
+      ],
+    },
+    Section{
+      title: "Reference",
+      pages: [
+        page("/docs/api/", "docs/api.md", "API reference"),
+        page("/docs/cli/", "docs/cli.md", "CLI"),
+        page("/docs/internals/", "docs/internals.md", "Internals"),
+      ],
+    },
+  ]
+}
+
+// Every page in navigation order.
+fn pages() [Page] {
+  let all: &mut [Page] = &mut []
+  for section in sections() {
+    for p in section.pages {
+      all.push(p)
+    }
+  }
+  all.*
+}
+
+// The page's Markdown.
+fn source(p: Page) Str!Str {
+  let bytes = try os::ReadFile(filepath::Join(root(), p.file)) -> e {
+    Result::err("could not read {p.file}: {e}")
+  }
+  Result::ok(Str::from(bytes))
+}
+
+// The text of the first `# ` heading, or the label.
+fn title(p: Page, markdown: Str) Str {
+  mut found = ""
+  for line in strings::Split(markdown, "\n") {
+    if found == "" and strings::HasPrefix(line, "# ") {
+      found = strings::ReplaceAll(strings::TrimPrefix(line, "# "), "`", "")
+    }
+  }
+  match found {
+    "" => p.label,
+    _ => found,
+  }
+}
+
+// Rewrites the links in a page's rendered HTML: a link to another page's
+// file goes to that page's URL, a link to another repository file goes to
+// `repo_url`, and other links are kept.
+fn rewrite_links(html: Str, from: Page) Str {
+  let parts = strings::Split(html, "<a href=\"")
+  mut out = ""
+  mut first = true
+  for part in parts {
+    match first {
+      true => {
+        out = part
+        first = false
+      },
+      false => {
+        let split = strings::SplitN(part, "\"", 2)
+        let href = split.at(0).or("")
+        let rest = split.at(1).or("")
+        let url = target(href, from)
+        out = out + "<a href=\"{url}\"{rest}"
+      },
+    }
+  }
+  out
+}
+
+// Where `href`, written in `from`'s file, should point on the site.
+private fn target(href: Str, from: Page) Str {
+  let external = strings::Contains(href, "://") or strings::HasPrefix(href, "mailto:") or strings::HasPrefix(href, "#") or strings::HasPrefix(href, "//") or href == ""
+  match external {
+    true => href,
+    false => {
+      let pieces = strings::SplitN(href, "#", 2)
+      let fragment = match pieces.size() == 2 {
+        true => "#{pieces.at(1).or("")}",
+        false => "",
+      }
+      let file = path::Clean(path::Join(path::Dir(from.file), pieces.at(0).or("")))
+      mut found: Str? = Maybe::new()
+      for p in pages() {
+        if p.file == file {
+          found = Maybe::new("{p.url}{fragment}")
+        }
+      }
+      match found {
+        url => url,
+        _ => {
+          let kind = match strings::HasSuffix(pieces.at(0).or(""), "/") {
+            true => "tree",
+            false => "blob",
+          }
+          "{repo_url}/{kind}/main/{file}{fragment}"
+        },
+      }
+    },
+  }
+}
+
+struct Heading {
+  id: Str,
+  text: Str,
+  subsection: Bool,
+}
+
+let heading_pattern = regexp::MustCompile("<h([23]) id=\"([^\"]+)\">(.*?)</h[23]>")
+let tags = regexp::MustCompile("<[^>]+>")
+
+// The page's section and subsection headings, for "On this page".
+fn headings(html: Str) [Heading] {
+  let found: &mut [Heading] = &mut []
+  for m in heading_pattern.FindAllStringSubmatch(html, -1) {
+    found.push(
+      Heading{
+        id: m.at(2).or(""),
+        text: gohtml::UnescapeString(tags.ReplaceAllString(m.at(3).or(""), "")),
+        subsection: m.at(1).or("") == "3",
+      },
+    )
+  }
+  found.*
+}

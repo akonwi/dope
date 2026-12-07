@@ -33,27 +33,21 @@ Replace `rpc/counter.ard` with the score and two functions. Keep the file
 name: it supplies the `counter` part of the [procedure name](rpc.md#procedures).
 
 ```ard
-use go:sync
+use go:sync/atomic
 
-let lock = &mut sync::Mutex{}
-mut score = 0
+let score = &mut atomic::Int64{}
 
-fn current() Int {
-  lock.Lock()
-  defer lock.Unlock()
-  score
+fn current() Int64 {
+  score.Load()
 }
 
-fn add(points: Int) Int {
-  lock.Lock()
-  defer lock.Unlock()
-  score =+ points
-  score
+fn add(points: Int) Int64 {
+  score.Add(Int64::from(points))
 }
 ```
 
-Requests can run concurrently, so hold the same lock while reading or
-changing the score. `add` applies the change before it returns the new value.
+Requests can run concurrently. The atomic counter lets them read and add
+points without losing updates. `add` returns the new score.
 
 Replace `pages.ard` with a read-only page for now. You are replacing both
 files because the scaffold's old page calls procedures you just removed.
@@ -135,7 +129,7 @@ fn page() h::Html {
   )
 }
 
-fn score(value: Int) h::Html {
+fn score(value: Int64) h::Html {
   h::p(id: "score", text: "Score: {value}")
 }
 ```
@@ -156,12 +150,10 @@ module level, and replace `add` with this version:
 ```ard
 let changes = live::Hub::new()
 
-fn add(points: Int) Int {
-  lock.Lock()
-  defer lock.Unlock()
-  score =+ points
+fn add(points: Int) Int64 {
+  let updated = score.Add(Int64::from(points))
   changes.publish()
-  score
+  updated
 }
 ```
 

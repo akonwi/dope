@@ -1,0 +1,9 @@
+use go:site/ffi
+
+// Render GFM with heading IDs and server-side syntax highlighting.
+fn render(source: Str) Str!Str {
+  match ffi::RenderMarkdown(source) {
+    ok(html) => Result::ok(html),
+    err(error) => Result::err(error.error()),
+  }
+}

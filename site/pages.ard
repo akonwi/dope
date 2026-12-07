@@ -1,0 +1,205 @@
+use dope
+use dope/html as h
+use dope/version
+use dram
+use site/docs
+use site/landing
+use site/markdown
+
+let github = "https://github.com/akonwi/dope"
+
+fn register(app: &mut dram::App) {
+  app.get("/", fn(request: dram::Request, response: &mut dram::Response) {
+    dope::page(response, layout("Full-stack web apps in Ard · dope", "", landing::body()))
+  })
+  // Register exact paths to match how static hosts serve index.html.
+  for p in docs::pages() {
+    app.get(p.url, fn(request: dram::Request, response: &mut dram::Response) {
+      match render(p) {
+        ok(document) => dope::page(response, document),
+        err(e) => {
+          dope::page(response, layout("Error · dope", "", simple("Could not render this page", e)))
+          response.status = 500
+        },
+      }
+    })
+  }
+}
+
+private fn render(p: docs::Page) h::Html!Str {
+  let source = try docs::source(p)
+  let markup = docs::rewrite_links(try markdown::render(source), p)
+  let title = docs::title(p, source)
+  let content = h::div(
+    class: "docs-frame shell",
+    children: [
+      h::aside(class: "doc-sidebar", children: [navigation(p.url)]),
+      h::details(class: "docs-menu", children: [h::summary(text: "Documentation"), navigation(p.url)]),
+      h::main(
+        id: "content",
+        attrs: [h::attr("tabindex", "-1")],
+        children: [h::article(class: "doc", children: [h::raw(markup)]), neighbours(p)],
+      ),
+      h::aside(class: "toc", children: [on_this_page(docs::headings(markup))]),
+    ],
+  )
+  Result::ok(layout("{title} · dope", p.url, content))
+}
+
+fn not_found(request: dram::Request, response: &mut dram::Response) {
+  dope::page(
+    response,
+    layout("Not found · dope", "", simple("Not found", "There is no page at this address.")),
+  )
+}
+
+private fn simple(title: Str, message: Str) h::Html {
+  h::main(
+    id: "content",
+    class: "shell simple",
+    attrs: [h::attr("tabindex", "-1")],
+    children: [
+      h::h1(text: title),
+      h::p(text: message),
+      h::a(href: "/docs/", text: "Read the documentation"),
+    ],
+  )
+}
+
+private fn layout(title: Str, current: Str, content: h::Html) h::Html {
+  let docs_class = match current == "" {
+    true => "",
+    false => "selected",
+  }
+  h::document(
+    title,
+    head: [
+      h::stylesheet("/mica.css"),
+      h::stylesheet("/style.css"),
+      h::link(rel: "icon", href: "/favicon.svg"),
+      h::meta(
+        name: "description",
+        content: "dope is a full-stack web framework for Ard on Dram. Build typed RPC, live pages, and Vite frontends in one binary.",
+      ),
+    ],
+    body: [
+      h::a(class: "skip", href: "#content", text: "Skip to content"),
+      h::header(
+        class: "site-bar",
+        children: [
+          h::div(
+            class: "bar-inner shell",
+            children: [
+              h::a(class: "brand", href: "/", text: "dope"),
+              h::a(
+                class: "release",
+                href: "{github}/releases/tag/v{version::current}",
+                text: "v{version::current}",
+              ),
+              h::nav(
+                aria_label: "Site",
+                children: [
+                  h::a(href: "/docs/", class: docs_class, text: "Docs"),
+                  h::a(href: github, text: "GitHub"),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+      content,
+      h::footer(
+        class: "site-footer",
+        children: [
+          h::div(
+            class: "shell",
+            children: [
+              h::span(children: [h::text("Created by "), h::a(href: "https://akonwi.io/", text: "Akonwi Ngoh")]),
+              h::a(href: "{github}/blob/main/LICENSE", text: "MIT License"),
+            ],
+          ),
+        ],
+      ),
+    ],
+  )
+}
+
+private fn navigation(current: Str) h::Html {
+  h::nav(
+    aria_label: "Documentation",
+    children: [
+      h::each(docs::sections(), fn(section: docs::Section) h::Html {
+        h::div(
+          class: "nav-group",
+          children: [
+            h::p(class: "nav-title", text: section.title),
+            h::ul(
+              children: [
+                h::each(section.pages, fn(p: docs::Page) h::Html {
+                  h::li(
+                    children: [
+                      h::a(
+                        href: p.url,
+                        text: p.label,
+                        attrs: [h::attr_if(p.url == current, h::attr("aria-current", "page"))],
+                      ),
+                    ],
+                  )
+                }),
+              ],
+            ),
+          ],
+        )
+      }),
+    ],
+  )
+}
+
+private fn on_this_page(toc: [docs::Heading]) h::Html {
+  match toc.size() < 2 {
+    true => h::empty(),
+    false => {
+      h::nav(
+        aria_label: "On this page",
+        children: [
+          h::p(class: "nav-title", text: "On this page"),
+          h::ul(
+            children: [
+              h::each(toc, fn(heading: docs::Heading) h::Html {
+                let item_class = match heading.subsection {
+                  true => "toc-subsection",
+                  false => "",
+                }
+                h::li(class: item_class, children: [h::a(href: "#{heading.id}", text: heading.text)])
+              }),
+            ],
+          ),
+        ],
+      )
+    },
+  }
+}
+
+private fn neighbours(p: docs::Page) h::Html {
+  let order = docs::pages()
+  mut index = 0
+  for each in order {
+    if each.url == p.url {
+      break
+    }
+    index = index + 1
+  }
+  let back = match index > 0 {
+    true => order.at(index - 1),
+    false => Maybe::new(),
+  }
+  let prev_link = match back {
+    prev => h::a(class: "prev", href: prev.url, text: "← {prev.label}"),
+    _ => h::empty(),
+  }
+  let next_link = match order.at(index + 1) {
+    next => h::a(class: "next", href: next.url, text: "{next.label} →"),
+    _ => h::empty(),
+  }
+  h::nav(class: "pager", aria_label: "Previous and next", children: [prev_link, next_link])
+}

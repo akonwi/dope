@@ -1,0 +1,138 @@
+/* Ard website palette mapped onto Mica's semantic roles. */
+:root {
+  --hue: 75;
+  --chroma: .14;
+  --color-surface: light-dark(#fffdf9, #181818);
+  --color-surface-raised: light-dark(#fff, #202020);
+  --color-text: light-dark(#24211d, #f3f1ed);
+  --color-text-muted: light-dark(#69635c, #aaa59d);
+  --color-border: light-dark(#e2dbcf, #38342d);
+  --color-accent: light-dark(#805600, #efb64e);
+  --color-primary: #efb64e;
+  --color-primary-hover: #f6c76f;
+  --color-on-primary: #241800;
+  --color-fill: light-dark(#faf6ef, #25221d);
+  --highlight-surface: light-dark(#fbefd9, #2d2619);
+  --code-surface: light-dark(#f7f5f1, #1c1c1c);
+  --radius-sm: .4rem;
+  --radius-md: .5rem;
+  --radius-lg: .75rem;
+  --font-body: Inter, "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif;
+  --line-height: 1.65;
+  --gutter: clamp(1rem, 4vw, 3.25rem);
+  --bar: 3.75rem;
+}
+
+body { display: flex; flex-direction: column; }
+body > main, .docs-frame { flex: 1; }
+a { text-underline-offset: .2em; }
+a:not([class]) { color: var(--color-accent); }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+[id] { scroll-margin-block-start: calc(var(--bar) + 1rem); }
+h1, h2, h3 { text-wrap: balance; letter-spacing: -.033em; }
+.shell { width: min(100%, 82rem); margin-inline: auto; padding-inline: var(--gutter); }
+.skip { position: fixed; z-index: 10; inset: .5rem auto auto .5rem; transform: translateY(-150%); background: var(--color-primary); color: var(--color-on-primary); padding: .5rem .85rem; }
+.skip:focus { transform: none; }
+.site-bar { position: sticky; top: 0; z-index: 2; border-bottom: 1px solid var(--color-border); background: var(--color-surface); }
+.bar-inner { min-height: var(--bar); display: flex; align-items: center; gap: .85rem; }
+.bar-inner a { color: var(--color-text); text-decoration: none; }
+.bar-inner a:hover { text-decoration: underline; }
+.bar-inner nav { margin-left: auto; display: flex; gap: clamp(.75rem, 2.5vw, 1.6rem); font-size: .88rem; font-weight: 650; }
+.bar-inner nav a { padding-block: .35rem; }
+.bar-inner .selected { color: var(--color-accent); }
+.brand { font-size: 1.35rem; letter-spacing: -.045em; font-weight: 750; }
+.release { font: .72rem/1 var(--font-mono); border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: .33rem .4rem; }
+.site-footer { border-top: 1px solid var(--color-border); color: var(--color-text-muted); font-size: .85rem; }
+.site-footer .shell { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem 1.5rem; padding-block: 1.5rem; }
+.simple { padding-block: 3rem; }
+
+.hero, .install { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr); align-items: center; gap: clamp(2.5rem, 6vw, 6rem); padding-block: clamp(3.5rem, 8vw, 7rem); }
+.hero { padding-block-end: clamp(1.5rem, 3vw, 2.5rem); }
+.hero h1 { font-size: clamp(2.7rem, 5.25vw, 5.25rem); font-weight: 680; line-height: .99; letter-spacing: -.055em; }
+.hero h1 em { color: var(--color-accent); font-style: normal; }
+.hero-summary { margin-block: 1.4rem 0; max-width: 44ch; font-size: clamp(1rem, 1.2vw, 1.14rem); color: var(--color-text-muted); }
+.actions { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: 1.65rem; }
+.action { display: inline-block; padding: .65rem 1rem; border-radius: var(--radius-md); border: 1px solid transparent; font-size: .88rem; font-weight: 720; text-decoration: none; transition: background-color .15s, border-color .15s; }
+.primary { background: var(--color-primary); color: var(--color-on-primary); }
+.primary:hover { background: var(--color-primary-hover); }
+.secondary { border-color: var(--color-border); background: var(--color-surface-raised); color: var(--color-text); }
+.secondary:hover { border-color: var(--color-border-strong); background: var(--color-fill); }
+.code-stage { min-width: 0; display: grid; gap: .8rem; }
+.sample { min-width: 0; margin: 0; overflow: hidden; background: var(--code-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
+/* Match the Shiki surface so the caption and code share one panel. */
+.sample:has(pre.shiki) { background: light-dark(#f5f1eb, #181818); }
+.sample figcaption { display: flex; justify-content: space-between; gap: .65rem; padding: .65rem 1rem; border-bottom: 1px solid var(--color-border); color: var(--color-text-muted); font: .76rem/1.4 var(--font-mono); }
+.language { color: var(--color-accent); }
+.sample pre, .doc pre { margin: 0; padding: 1rem; overflow-x: auto; font: .86rem/1.65 var(--font-mono); background: var(--code-surface); }
+.sample pre { border: 0; border-radius: 0; }
+.sample pre:focus-visible { outline-offset: -3px; }
+.sample pre code, .doc pre code { font: inherit; background: none; padding: 0; color: inherit; }
+.feature-section { padding-block: clamp(2.75rem, 6vw, 5.5rem); }
+.section-heading { border-top: 1px solid var(--color-border); padding-block: 2rem; }
+.section-heading, .install h2 { font-size: clamp(2rem, 3.2vw, 2.75rem); font-weight: 680; line-height: 1.05; margin: 0; }
+.install p, .feature p { color: var(--color-text-muted); }
+.features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.feature { border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface-raised); padding: clamp(1rem, 2.3vw, 1.65rem); }
+.feature h3 { margin: 0 0 .65rem; font-size: 1.35rem; }
+.feature h3 a { color: var(--color-text); text-decoration-color: var(--color-accent); }
+.install { width: min(calc(100% - 2 * var(--gutter)), 75rem); background: var(--highlight-surface); border: 1px solid var(--color-border); border-radius: 1rem; margin-bottom: clamp(2.5rem, 6vw, 5rem); padding-block: clamp(1.5rem, 4vw, 3.5rem); }
+.install h2 { margin-bottom: 1.1rem; }
+.install p code { white-space: nowrap; overflow-wrap: normal; }
+
+.docs-frame { display: grid; grid-template-columns: 12.75rem minmax(0, 1fr) 11.5rem; gap: clamp(1rem, 3vw, 2.5rem); }
+.docs-frame > main { min-width: 0; padding-block: clamp(1.5rem, 4vw, 3.5rem) 4rem; }
+.doc-sidebar, .toc { position: sticky; top: var(--bar); align-self: start; max-height: calc(100dvh - var(--bar)); overflow-y: auto; padding: 2rem .25rem 1rem; }
+.docs-menu { display: none; }
+.nav-title { margin: 0 0 .5rem; padding-inline: .55rem; color: var(--color-text-muted); font: 700 .73rem/1.4 var(--font-mono); letter-spacing: .07em; text-transform: uppercase; }
+.nav-group + .nav-group { margin-top: 1.25rem; }
+.doc-sidebar ul, .docs-menu ul, .toc ul { margin: 0; padding: 0; list-style: none; }
+.doc-sidebar a, .docs-menu a, .toc a { display: block; padding: .26rem .55rem; margin-bottom: .15rem; border-radius: var(--radius-sm); color: var(--color-text-muted); text-decoration: none; font-size: .9rem; line-height: 1.5; }
+.toc-subsection { padding-inline-start: .75rem; }
+.doc-sidebar a:hover, .docs-menu a:hover, .toc a:hover { text-decoration: underline; color: var(--color-text); }
+.docs-frame a[aria-current="page"] { color: var(--color-accent); background: var(--highlight-surface); font-weight: 700; }
+.doc h1 { font-size: clamp(2rem, 4vw, 3rem); margin-bottom: 1em; line-height: 1.05; }
+.doc h2 { font-size: 1.55rem; border-top: 1px solid var(--color-border); padding-top: .85rem; }
+.doc h3 { font-size: 1.25rem; }
+.doc li { margin-bottom: .23rem; }
+.doc code:not(pre code), .install code:not(pre code) { background: var(--color-fill); padding: .12em .28em; border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+.doc pre { margin-block: 1rem; border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+.doc table { display: block; overflow-x: auto; border-collapse: collapse; font-size: .91rem; }
+.doc th, .doc td { padding: .45rem .65rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--color-border); }
+.doc td:first-child code { white-space: nowrap; overflow-wrap: normal; }
+.doc th { background: var(--color-fill); }
+.doc blockquote { border-inline-start: .2rem solid var(--color-accent); padding-inline: 1rem; color: var(--color-text-muted); }
+.pager { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 2.75rem; border-top: 1px solid var(--color-border); padding-top: 1rem; }
+.pager a { border: 1px solid var(--color-border); color: var(--color-accent); padding: .5rem .8rem; border-radius: var(--radius-md); }
+.pager .next { margin-inline-start: auto; }
+
+@media (width > 74rem) {
+  .docs-frame:has(.toc nav) .page-contents { display: none; }
+}
+@media (max-width: 74rem) {
+  .docs-frame { grid-template-columns: 12.25rem minmax(0, 1fr); }
+  .toc { display: none; }
+}
+@media (max-width: 58rem) {
+  .hero, .install { grid-template-columns: 1fr; }
+  .features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 49rem) {
+  .docs-frame { display: block; }
+  .doc-sidebar { display: none; }
+  .docs-menu { display: block; margin-top: 1rem; padding: .6rem .75rem; border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+  .docs-menu summary { font-weight: 700; cursor: pointer; }
+  .docs-menu nav { margin-top: .75rem; }
+}
+@media (max-width: 37rem) {
+  .features { grid-template-columns: 1fr; }
+  .sample pre { font-size: .8rem; }
+  .sample:not(.sample-shell) pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .hero { padding-block: 2.75rem 1.25rem; }
+}
+
+/* Shiki emits both Ard palettes from the server. Follow the OS without JS. */
+@media (prefers-color-scheme: dark) {
+  pre.shiki { background-color: var(--shiki-dark-bg) !important; }
+  .shiki, .shiki span { color: var(--shiki-dark) !important; }
+}

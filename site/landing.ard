@@ -1,0 +1,152 @@
+use dope/html as h
+use dope/version
+use site/markdown
+
+let procedure = "fn greet(name: Str) Str {{\n  \"Hello, {{name}}!\"\n}}"
+let call = "import {{ hello }} from \"./gen/rpc\";\n\nconst message = await hello.greet({{ name: \"Ada\" }});\n// message: string"
+let setup = "git clone --branch v{version::current} \\\n  https://github.com/akonwi/dope.git\ncd dope/cmd/dope\nmkdir -p \"$HOME/.local/bin\"\ngo build -o \"$HOME/.local/bin/dope\" ."
+let run = "dope new myapp\ncd myapp\ndope dev"
+
+fn body() h::Html {
+  h::main(
+    id: "content",
+    attrs: [h::attr("tabindex", "-1")],
+    children: [
+      h::section(
+        class: "hero shell",
+        children: [
+          h::div(
+            class: "hero-copy",
+            children: [
+              h::h1(children: [h::text("Web apps in Ard."), h::br(), h::em(text: "One binary.")]),
+              h::p(
+                class: "hero-summary",
+                text: "Render pages on the server, call typed procedures from the browser, and keep open tabs in sync. Build it all into one native binary, or export pages to a static host.",
+              ),
+              h::div(
+                class: "actions",
+                children: [
+                  h::a(
+                    class: "action primary",
+                    href: "/docs/getting-started/",
+                    children: [
+                      h::text("Get started "),
+                      h::span(text: "→", attrs: [h::attr("aria-hidden", "true")]),
+                    ],
+                  ),
+                  h::a(class: "action secondary", href: "/docs/", text: "Read the docs"),
+                ],
+              ),
+            ],
+          ),
+          h::div(
+            class: "code-stage",
+            children: [
+              sample("rpc/hello.ard", "Ard", "ard", procedure),
+              sample("web/src/app.ts", "TypeScript", "ts", call),
+            ],
+          ),
+        ],
+      ),
+      h::section(
+        id: "features",
+        class: "feature-section shell",
+        children: [
+          h::h2(class: "section-heading", text: "What dope includes"),
+          h::div(
+            class: "features",
+            children: [
+              feature(
+                "Typed RPC",
+                "Ard signatures define the generated TypeScript client. The server checks arguments before calling your procedure.",
+                "/docs/rpc/",
+              ),
+              feature(
+                "Datastar pages",
+                "Build escaped HTML with Ard functions. A button can send a request and patch the changed fragment without a full reload.",
+                "/docs/html-datastar/",
+              ),
+              feature(
+                "Live updates",
+                "Notify connected tabs when state changes. Stream HTML patches or subscribe to typed values from the generated client.",
+                "/docs/live/",
+              ),
+              feature(
+                "Vite frontends",
+                "Bundle React, Solid, or plain TypeScript beside your Ard routes. Vite handles frontend edits during development.",
+                "/docs/frontend/",
+              ),
+              feature(
+                "Static export",
+                "Crawl pages that don't need a server into HTML and assets for a static host.",
+                "/docs/static-export/",
+              ),
+              feature(
+                "Secure defaults",
+                "Dram sets response headers and rejects cross-origin writes by default. Generated RPC POSTs also require JSON.",
+                "/docs/security-auth/",
+              ),
+            ],
+          ),
+        ],
+      ),
+      h::section(
+        id: "install",
+        class: "install shell",
+        children: [
+          h::div(
+            children: [
+              h::h2(text: "Install and run dope"),
+              h::p(
+                children: [
+                  h::text("Build the CLI with Ard, Go, and Git available. Put "),
+                  h::code(text: "$HOME/.local/bin"),
+                  h::text(" on your PATH or choose another directory. See the "),
+                  h::a(href: "/docs/cli/#install", text: "CLI prerequisites"),
+                  h::text(" for the toolchain requirements."),
+                ],
+              ),
+              h::p(
+                children: [
+                  h::text("The scaffold serves a live counter at "),
+                  h::code(text: "http://localhost:3000"),
+                  h::text(". Stop the dev server and run "),
+                  h::code(text: "dope build"),
+                  h::text(" when you want the binary."),
+                ],
+              ),
+            ],
+          ),
+          h::div(
+            class: "code-stage",
+            children: [
+              sample("Build the CLI", "Shell", "sh", setup),
+              sample("Run the scaffold", "Shell", "sh", run),
+            ],
+          ),
+        ],
+      ),
+    ],
+  )
+}
+
+private fn feature(title: Str, text: Str, url: Str) h::Html {
+  h::article(
+    class: "feature",
+    children: [h::h3(children: [h::a(href: url, text: title)]), h::p(text: text)],
+  )
+}
+
+private fn sample(label: Str, language: Str, fence: Str, code: Str) h::Html {
+  let listing = match markdown::render("```{fence}\n{code}\n```\n") {
+    ok(markup) => h::raw(markup),
+    err(_) => h::pre(children: [h::code(text: code)]),
+  }
+  h::figure(
+    class: h::classes([("sample", true), ("sample-shell", fence == "sh")]),
+    children: [
+      h::figcaption(children: [h::span(text: label), h::span(class: "language", text: language)]),
+      listing,
+    ],
+  )
+}

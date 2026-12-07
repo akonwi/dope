@@ -1,0 +1,14 @@
+use ard/embed
+
+use dope
+use dram
+use site/pages
+
+let public = embed::fs(["public"])
+
+fn main() {
+  let app = &mut dram::App::new()
+  pages::register(app)
+  dope::mount_static(app, public, not_found: pages::not_found)
+  dope::listen(app, 3000)
+}
