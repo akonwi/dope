@@ -76,7 +76,8 @@ fn main() {
 
 ## Documentation
 
-Start with the [documentation index](docs/README.md), or follow
+Visit [dope.akonwi.io](https://dope.akonwi.io/) or start with the
+[documentation index](docs/README.md). Follow
 [Getting started](docs/getting-started.md) to build a scorekeeper and keep two
 tabs in sync. The [examples](examples/) include todos (Datastar and typed
 RPC), notes (a bundled React frontend), and a blog (static export).

@@ -1,0 +1,119 @@
+name: Deploy documentation to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'docs/**'
+      - '.github/workflows/site.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read tool versions from ard.toml
+        id: versions
+        run: |
+          dope=$(sed -nE 's/^dope = \{.*tag = "(v[0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' ard.toml)
+          ard=$(sed -nE 's/^ard = ">= ([0-9]+\.[0-9]+\.[0-9]+)"$/v\1/p' ard.toml)
+          if [ -z "$dope" ] || [ -z "$ard" ]; then
+            echo '::error file=site/ard.toml::Pin dope by release tag and set Ard with a minimum version (>= X.Y.Z).'
+            exit 1
+          fi
+          printf 'dope=%s\nard=%s\n' "$dope" "$ard" >> "$GITHUB_OUTPUT"
+
+      - name: Clone the pinned dope release
+        env:
+          DOPE_VERSION: ${{ steps.versions.outputs.dope }}
+        run: >-
+          git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$DOPE_VERSION"
+          https://github.com/akonwi/dope.git "$RUNNER_TEMP/dope"
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: ${{ runner.temp }}/dope/cmd/dope/go.mod
+          cache-dependency-path: |
+            site/go.sum
+            ${{ runner.temp }}/dope/cmd/dope/go.sum
+
+      # setup-go exports GOTOOLCHAIN=local. Let Go fetch a newer toolchain
+      # if the site's Go module requires one.
+      - name: Allow Go toolchain switching
+        run: echo 'GOTOOLCHAIN=auto' >> "$GITHUB_ENV"
+
+      - name: Build the dope CLI
+        working-directory: ${{ runner.temp }}/dope/cmd/dope
+        run: |
+          go build -o "$RUNNER_TEMP/bin/dope" .
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Verify the dope CLI matches ard.toml
+        env:
+          DOPE_VERSION: ${{ steps.versions.outputs.dope }}
+        run: |
+          version=$(dope version)
+          echo "$version"
+          grep -q "^dope ${DOPE_VERSION#v} " <<< "$version"
+
+      - name: Install Ard
+        env:
+          ARD_VERSION: ${{ steps.versions.outputs.ard }}
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/ard.tar.gz" \
+            "https://github.com/akonwi/ard/releases/download/${ARD_VERSION}/ard_${ARD_VERSION}_linux_amd64.tar.gz"
+          tar -xzf "$RUNNER_TEMP/ard.tar.gz" -C "$RUNNER_TEMP/bin"
+          test "$("$RUNNER_TEMP/bin/ard" version)" = "$ARD_VERSION"
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.ard/cache
+          key: ard-${{ runner.os }}-${{ hashFiles('site/ard.lock') }}
+
+      - name: Fetch and verify Ard dependencies
+        run: |
+          ard deps fetch
+          ard deps verify
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install the highlighter dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Export the site
+        run: dope export
+
+      - name: Check the export
+        run: |
+          python3 check/links.py
+          cmp public/CNAME dist/CNAME
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site/dist
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
