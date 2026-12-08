@@ -12,6 +12,7 @@ recorded in the [ADRs](#decision-records).
 - [The dev server](#the-dev-server)
 - [Frontend bundles](#frontend-bundles)
 - [The export crawler](#the-export-crawler)
+- [Response caching and compression](#response-caching-and-compression)
 - [Versions](#versions)
 - [Go code and dependencies](#go-code-and-dependencies)
 - [Decision records](#decision-records)
@@ -345,6 +346,14 @@ export when it doesn't. The 404 page is found by requesting a path no app
 defines. Under export, `dope::listen` logs nothing by default and
 compression is off.
 
+## Response caching and compression
+
+Response caching and content-coding negotiation are Dram delivery concerns,
+not dope middleware. Production defaults and the app-level configuration are
+[in the production guide](production.md#compression) and the related Dram
+API decisions are linked there; dope's helpers only set asset validators and
+cache directives.
+
 ## Versions
 
 The library and CLI share the version in `version.ard`
@@ -406,3 +415,4 @@ Lasting decisions are recorded in [docs/adrs](adrs/):
 - [0020: Name Wire Types by Module Namespace](adrs/0020-name-wire-types-by-module-namespace.md)
 - [0021: Scan Live HTML for Static Export Warnings](adrs/0021-scan-live-html-for-static-export-warnings.md)
 - [0022: Decode Datastar Signals Into Fresh Values](adrs/0022-decode-datastar-signals-into-fresh-values.md)
+- [0023: Use Dram for Public Response Caching and Coding Negotiation](adrs/0023-use-dram-for-public-response-caching-and-coding-negotiation.md)

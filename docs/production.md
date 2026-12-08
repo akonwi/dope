@@ -112,13 +112,27 @@ panics to stderr.
 
 ## Compression
 
-`listen` turns on Dram's gzip: text responses (HTML, CSS, JavaScript, JSON,
-SVG, ...) of 1 KiB or more are compressed when the client accepts gzip,
-after all middleware has run. Event streams are never compressed. Compressed
-bodies of files with ETags are cached.
+`listen` enables Dram's gzip response compression by default: text responses (HTML,
+CSS, JavaScript, JSON, SVG, ...) of 1 KiB or more are compressed after all
+middleware has run. Event streams are never compressed. Choose the policy on
+the app when the defaults are not enough:
 
-Turn it off with `compress: false` or `DOPE_COMPRESS=off`, for example when
-a proxy compresses. It is always off under `dope dev` and `dope export`.
+```ard
+app.compress(
+  min_bytes: 512,
+  types: ["text/*", "application/json"],
+  encodings: [dram::ContentCoding::br, dram::ContentCoding::zstd, dram::ContentCoding::gzip],
+)
+dope::listen(app, compress: false) // leave compression to the app
+```
+
+`encodings` may contain `gzip`, `br`, or `zstd`; the client's
+`Accept-Encoding` quality weights determine the best supported coding; list
+order breaks ties. Dram skips existing `Content-Encoding` and
+`Cache-Control: no-transform`. `compress: false` prevents `listen` from
+overwriting the manual policy. `DOPE_COMPRESS=off`, `dope dev`, and
+`dope export` only suppress the automatic gzip setup; an app that calls
+`app.compress` directly owns that policy.
 
 ## Static files and caching
 
@@ -149,7 +163,7 @@ Files from `mount_static`, the generated client at `/_dope/rpc.js`, and
 `dope::serve_file` get a content-hash `ETag` and `Cache-Control: no-cache`.
 Browsers keep them but revalidate on every use with a cheap 304, so they see
 a deploy at once. Dram answers the 304s, matching `If-None-Match` against the
-representation it would send, plain or gzip. `HEAD` works for every GET route.
+representation it would send. `HEAD` works for every GET route.
 
 The bundled Datastar is linked as `/_dope/datastar.js?v=<hash>` and that URL is
 cached for a year (`immutable`).
@@ -174,6 +188,30 @@ app.get("/app.js", fn(request: dram::Request, response: &mut dram::Response) {
 ```
 
 `asset.version()` is the content hash, for cache-busting URLs.
+
+### Public response caching
+
+Dram only stores eligible responses from `cached_get` routes with explicit
+`Cache-Control: public`. Configure a bounded cache and register routes:
+
+```ard
+app.public_cache(
+  max_entries: 1024,
+  max_bytes: 64 * 1024 * 1024,
+  max_body_bytes: 1024 * 1024,
+  ttl_seconds: 60,
+)
+app.cached_get("/catalog", fn(request, response) {
+  response.headers.set("Cache-Control", "public, max-age=0, must-revalidate")
+  dope::page(response, catalog_document())
+})
+```
+
+`cached_get` is available on `App` and route groups. Only buffered `200` HTML
+GET responses with the explicit public directive are cacheable; do not mark a
+response public when it contains user-specific data. The cache is
+process-local and bounded by the configured entry, byte, body-size, and TTL
+limits. It is separate from browser and proxy caching.
 
 ## Frontend bundles
 
