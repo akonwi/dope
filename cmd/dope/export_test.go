@@ -661,3 +661,69 @@ func TestCrawlReportsBundledClient(t *testing.T) {
 		t.Errorf("needs the server: %q, want %q", c.dynamic, want)
 	}
 }
+
+func TestCrawlReportsLiveHTMLNotCodeSamples(t *testing.T) {
+	pages := map[string]string{
+		"/": `<pre><code>@post('/todos')
+import {todos} from "/_dope/rpc.js";
+fetch('/_rpc/todos')
+&lt;script src=&quot;/_dope/rpc.js&quot;&gt;&lt;/script&gt;</code></pre>
+<!-- <button data-on:click="@post('/todos')"> -->
+<textarea><script type="module">import '/_dope/rpc.js';</script></textarea>
+<div title="@get('/todos')"></div>
+<script type="application/json">{"import":"/_dope/rpc.js"}</script>
+<script type="module">
+// import '/_dope/rpc.js';
+const example = "import '/_dope/rpc.js'";
+loader . import('/_dope/rpc.js');
+</script>
+<a href="/live/">Live page</a>`,
+		"/live/": `<button DATA-ON:click='&#64;post("/todos")'>Save</button>
+<script type="module">import {todos} from "../_dope/rpc.js?v=1";</script>`,
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if body, ok := pages[r.URL.Path]; ok {
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte(body))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	c, report, err := crawlFrom(t, srv.URL, t.TempDir(), "/")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, report)
+	}
+	if want := []string{"/live/: Datastar backend actions, RPC client"}; !slices.Equal(c.dynamic, want) {
+		t.Errorf("needs the server: %q, want %q", c.dynamic, want)
+	}
+}
+
+func TestHTMLServerCallsRPCLoading(t *testing.T) {
+	for _, markup := range []string{
+		`<script type=module src=/_dope/rpc.js></script>`,
+		`<script type=module>import '/_dope/rpc.js';</script>`,
+		`<script type=module>const rpc = await import(/* comment */ '/_dope/rpc.js');</script>`,
+		`<script type=module>import /* comment */ '/_dope/rpc.js';</script>`,
+		`<link rel="preload MODULEPRELOAD" href="/_dope/rpc.js?v=1">`,
+	} {
+		if got := htmlServerCalls([]byte(markup), "/"); !slices.Equal(got, []string{"RPC client"}) {
+			t.Errorf("%s: got %q, want RPC client", markup, got)
+		}
+	}
+}
+
+func TestHTMLServerCallsUsesDocumentBase(t *testing.T) {
+	for _, tc := range []struct {
+		page, markup string
+		warn         bool
+	}{
+		{"/docs/", `<base href="/"><script type=module>import './_dope/rpc.js';</script>`, true},
+		{"/", `<base href="/assets/"><base href="/"><script src="./_dope/rpc.js"></script>`, false},
+		{"/", `<base href="https://elsewhere.example/"><link rel=modulepreload href="/_dope/rpc.js">`, false},
+	} {
+		if got := htmlServerCalls([]byte(tc.markup), tc.page); (len(got) > 0) != tc.warn {
+			t.Errorf("%s: %q: got %q, want RPC warning: %t", tc.page, tc.markup, got, tc.warn)
+		}
+	}
+}

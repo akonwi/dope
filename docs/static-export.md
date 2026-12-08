@@ -114,6 +114,11 @@ needs the server (won't work on a static host):
   /todos: Datastar backend actions, RPC client
 ```
 
+For HTML pages, the warning checks Datastar expressions in `data-*`
+attributes and RPC client loads in scripts and module preloads. Displayed
+code samples are ignored. The warning does not detect every possible
+server call.
+
 Static hosts set their own response headers, so configure security headers
 and caching there; dope's ([production](production.md)) apply only to the
 binary.

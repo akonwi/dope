@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -17,6 +18,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"golang.org/x/net/html"
 )
 
 // export renders the app to a directory of static files. It runs the built
@@ -314,13 +317,7 @@ func (c *crawler) fetch(item crawlItem) error {
 				}
 			}
 		}
-		var reasons []string
-		if serverCall.MatchString(text) {
-			reasons = append(reasons, "Datastar backend actions")
-		}
-		if strings.Contains(text, "/_dope/rpc.js") || strings.Contains(text, "/_rpc/") {
-			reasons = append(reasons, "RPC client")
-		}
+		reasons := htmlServerCalls(body, final)
 		if len(reasons) > 0 {
 			c.dynamic = append(c.dynamic, page+": "+strings.Join(reasons, ", "))
 		}
@@ -352,6 +349,131 @@ func (c *crawler) fetch(item crawlItem) error {
 		}
 	}
 	return nil
+}
+
+// Tokenize just enough JavaScript to identify literal import specifiers
+// without mistaking comments, strings, or a property named import for one.
+var scriptToken = regexp.MustCompile("(?s)//[^\\r\\n]*|/\\*.*?\\*/|`(?:\\\\.|[^`\\\\])*`|" +
+	`"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[\pL\pN_$]+|[^\s]`)
+
+func inlineImports(script string) []string {
+	tokens := slices.DeleteFunc(scriptToken.FindAllString(script, -1), func(token string) bool {
+		return strings.HasPrefix(token, "//") || strings.HasPrefix(token, "/*")
+	})
+	literal := func(token string) bool { return token[0] == '"' || token[0] == '\'' }
+	var imports []string
+	for i, token := range tokens {
+		if token != "import" || i+1 >= len(tokens) || i > 0 && tokens[i-1] == "." {
+			continue
+		}
+		j := i + 1
+		switch {
+		case literal(tokens[j]): // import "path"
+		case tokens[j] == "(": // import("path", ...)
+			j++
+			if j+1 >= len(tokens) || tokens[j+1] != ")" && tokens[j+1] != "," {
+				continue
+			}
+		default: // import bindings from "path"
+			for j+1 < len(tokens) && !literal(tokens[j]) && !strings.Contains(";().=:", tokens[j]) {
+				if tokens[j] == "from" && literal(tokens[j+1]) {
+					j++
+					break
+				}
+				j++
+			}
+			if tokens[j-1] != "from" {
+				continue
+			}
+		}
+		if literal(tokens[j]) && len(tokens[j]) >= 2 {
+			spec := tokens[j][1 : len(tokens[j])-1]
+			// Bare specifiers need an import map, not URL resolution.
+			if strings.HasPrefix(spec, "/") || strings.HasPrefix(spec, "./") || strings.HasPrefix(spec, "../") {
+				imports = append(imports, spec)
+			}
+		}
+	}
+	return imports
+}
+
+func htmlServerCalls(body []byte, page string) []string {
+	doc, err := html.Parse(bytes.NewReader(body))
+	if err != nil {
+		return nil
+	}
+	pagePath, _ := url.PathUnescape(page) // page has already been canonicalized
+	base := &url.URL{Path: pagePath, RawPath: page}
+	foundBase, action := false, false
+	var resources []string
+	var scan func(*html.Node)
+	scan = func(node *html.Node) {
+		if node.Data == "template" {
+			return
+		}
+		var src, kind, href, rel string
+		var hasHref bool
+		for _, attr := range node.Attr {
+			if strings.HasPrefix(attr.Key, "data-") && serverCall.MatchString(attr.Val) {
+				action = true
+			}
+			switch attr.Key {
+			case "src":
+				src = attr.Val
+			case "type":
+				kind = strings.ToLower(strings.TrimSpace(attr.Val))
+			case "href":
+				href, hasHref = attr.Val, true
+			case "rel":
+				rel = strings.ToLower(attr.Val)
+			}
+		}
+		switch node.Data {
+		case "base":
+			if !foundBase && hasHref {
+				foundBase = true // subsequent base href attributes are ignored
+				if ref, err := url.Parse(strings.TrimSpace(href)); err == nil && ref.Scheme != "data" && ref.Scheme != "javascript" {
+					base = base.ResolveReference(ref)
+				}
+			}
+		case "script":
+			switch kind {
+			case "", "module", "text/javascript", "application/javascript":
+				if src != "" {
+					resources = append(resources, src)
+				}
+			}
+			if kind == "module" && src == "" && node.FirstChild != nil {
+				resources = append(resources, inlineImports(node.FirstChild.Data)...)
+			}
+		case "link":
+			if slices.Contains(strings.Fields(rel), "modulepreload") {
+				resources = append(resources, href)
+			}
+		}
+		for child := node.FirstChild; child != nil; child = child.NextSibling {
+			if child.Type == html.ElementNode || child.Type == html.DocumentNode {
+				scan(child)
+			}
+		}
+	}
+	scan(doc)
+	var reasons []string
+	if action {
+		reasons = append(reasons, "Datastar backend actions")
+	}
+	for _, resource := range resources {
+		ref, err := url.Parse(strings.TrimSpace(resource))
+		if err != nil || ref.Path == "" {
+			continue
+		}
+		resolved := base.ResolveReference(ref)
+		if resolved.Host == "" && resolved.Scheme == "" && resolved.Path == "/_dope/rpc.js" {
+			reasons = append(reasons, "RPC client")
+			break
+		}
+	}
+	return reasons
 }
 
 var bundledClient = regexp.MustCompile(`["'` + "`" + `]/_rpc["'` + "`" + `]`)

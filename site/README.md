@@ -20,8 +20,7 @@ python3 check/links.py     # checks local assets, links, and heading fragments
 The app reads Markdown from `..` or from `DOPE_DOCS_ROOT` when set. Run the
 binary from `site/` if you use `dope build` instead of `dope dev`. Restart after
 editing the highlighter. The exported site needs neither Bun nor client-side
-JavaScript. The export may report that docs pages need the server: it matches
-RPC URLs and Datastar actions in displayed code as well as in live markup.
+JavaScript.
 
 The design uses [Mica v0.16.0](https://github.com/akonwi/mica/tree/v0.16.0)
 with Ard's light and dark colors. [Shiki](https://shiki.style) uses Ard's
