@@ -65,11 +65,7 @@ fn sections() [Section] {
     },
     Section{
       title: "Reference",
-      pages: [
-        page("/docs/api/", "docs/api.md", "API reference"),
-        page("/docs/cli/", "docs/cli.md", "CLI"),
-        page("/docs/internals/", "docs/internals.md", "Internals"),
-      ],
+      pages: [page("/docs/api/", "docs/api.md", "API reference"), page("/docs/cli/", "docs/cli.md", "CLI")],
     },
   ]
 }
