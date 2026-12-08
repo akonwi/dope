@@ -405,3 +405,4 @@ Lasting decisions are recorded in [docs/adrs](adrs/):
 - [0019: Send Configured Headers with Every Call](adrs/0019-send-configured-headers-with-every-call.md)
 - [0020: Name Wire Types by Module Namespace](adrs/0020-name-wire-types-by-module-namespace.md)
 - [0021: Scan Live HTML for Static Export Warnings](adrs/0021-scan-live-html-for-static-export-warnings.md)
+- [0022: Decode Datastar Signals Into Fresh Values](adrs/0022-decode-datastar-signals-into-fresh-values.md)

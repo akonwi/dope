@@ -241,37 +241,28 @@ signals such as `_rev` stay in the browser unless you change the signal filter.
 ### Signals
 
 `ds::signals(initial)` declares signals from any JSON-encodable value: a map,
-or a struct for mixed types. `ds::read_signals(request, &mut target)` decodes
-the signals a request carries (from the `datastar` query parameter for GET
-and DELETE, from the body otherwise).
-
-One struct can do both, so fields missing from a request keep their initial
-values:
+or a struct for mixed types. Use `ds::decode_signals<Signals>(request)` to
+read them back into a fresh struct. GET and DELETE read the `datastar` query
+parameter (an empty object when absent); other methods read the body.
 
 ```ard
 struct Signals {
   title: Str,
-  query: Str,
+  query: Str?,
 }
 
-fn initial() Signals {
-  Signals{title: "", query: ""}
-}
-
-fn read(request: dram::Request) Signals {
-  mut signals = initial()
-  match ds::read_signals(request, &mut signals) {
-    ok => signals,
-    err => initial(),
-  }
-}
-
-// in the page: h::main(attrs: [ds::signals(initial())], ...)
+// In the page: h::main(attrs: [ds::signals(Signals{title: ""})], ...)
+// In the handler: ds::decode_signals<Signals>(request)
 ```
 
-Decoding can partially update the target before returning an error. The read
-above discards that partial value. On a write route, reject malformed signals
-with 400 before changing state.
+A failed decode returns an error and no value. Top-level `null` is rejected;
+missing fields start with their zero values, and a `T?` field is `none` when
+missing or `null`. Decoding doesn't require every field to be present.
+Reject malformed signals with 400 before changing state on a write route.
+
+To keep caller-provided defaults for missing fields, use the in-place
+variant, `ds::read_signals(request, &mut target)`. Discard the target on
+error: decoding may have partially updated it.
 
 ### Replies
 
@@ -306,9 +297,8 @@ app.delete("/todos/:id", fn(request: dram::Request, response: &mut dram::Respons
 
 app.post("/todos", fn(request: dram::Request, response: &mut dram::Response) {
   if ds::require_datastar(request, response) {
-    mut signals = initial()
-    match ds::read_signals(request, &mut signals) {
-      ok => {
+    match ds::decode_signals<Signals>(request) {
+      ok(signals) => {
         match todos::add(todos::NewTodo{title: signals.title, priority: todos::Priority::normal}) {
           ok(_) => response.sse(fn(stream) {
             ds::patch_elements(stream, h::fragment([todo_list(todos::list()), stats(todos::stats())]))

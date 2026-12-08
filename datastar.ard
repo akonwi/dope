@@ -130,7 +130,8 @@ private fn prefix_lines(prefix: Str, body: Str) Str {
 
 // Decode the signals Datastar sent with a request into `target` (a `&mut`
 // struct). GET and DELETE carry them in the `datastar` query parameter;
-// other methods in the JSON body.
+// other methods in the JSON body. On error, discard the target: decoding
+// may have partially updated it.
 fn read_signals(request: dram::Request, target: Any) Void!Str {
   let raw = match request.method == "GET" or request.method == "DELETE" {
     true => request.query("datastar").or("{{}}"),
@@ -139,6 +140,20 @@ fn read_signals(request: dram::Request, target: Any) Void!Str {
   match json::Unmarshal(raw.bytes(), target) {
     ok => Result::ok(()),
     err(error) => Result::err(error.error()),
+  }
+}
+
+// Decode into a fresh value and return it only on success.
+fn decode_signals(request: dram::Request) $T!Str {
+  mut decoded = Maybe::new<$T>()
+  match read_signals(request, &mut decoded) {
+    ok => {
+      match decoded {
+        value => Result::ok(value),
+        _ => Result::err("expected non-null signals"),
+      }
+    },
+    err(problem) => Result::err(problem),
   }
 }
 

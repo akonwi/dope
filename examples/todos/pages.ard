@@ -26,12 +26,12 @@ private fn initial_signals() Signals {
   }
 }
 
-// The request's signals, over the initial values.
+// Malformed signals behave like an empty form.
 private fn read(request: dram::Request) Signals {
-  mut signals = initial_signals()
-  // Malformed signals behave like an empty form.
-  let _ = ds::read_signals(request, &mut signals)
-  signals
+  match ds::decode_signals<Signals>(request) {
+    ok(signals) => signals,
+    err => initial_signals(),
+  }
 }
 
 fn register(app: &mut dram::App) {

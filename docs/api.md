@@ -257,6 +257,7 @@ They do not check whether a target URL is safe to request.
 ### Requests and responses
 
 ```ard
+fn decode_signals(request: dram::Request) $T!Str
 fn read_signals(request: dram::Request, target: Any) Void!Str
 fn is_datastar(request: dram::Request) Bool
 fn require_datastar(request: dram::Request, response: &mut dram::Response) Bool
@@ -273,7 +274,8 @@ fn patch_signals(stream: &mut dram::EventStream, signals: Any) Bool
 
 | Helper | Behavior |
 |---|---|
-| `read_signals` | Decodes JSON into a mutable target. Reads GET or DELETE signals from `datastar` in the query (defaults to an empty object); other methods use the body. Returns a decoding error as `Str`; discard the target on error, since decoding can partially update it. |
+| `decode_signals<T>` | Returns a fresh `T` only on success. Reads GET or DELETE signals from `datastar` in the query (defaults to an empty object); other methods use the body. Returns a `Str` error for invalid JSON, incompatible field values, or top-level `null`. |
+| `read_signals` | In-place variant with the same request input. Missing fields keep their initial values. Discard the target on error, since decoding can partially update it. |
 | `is_datastar` | Checks for the `Datastar-Request` header. |
 | `require_datastar` | Checks the same header and writes a 403 when it is absent. Call before performing a write. |
 | `respond` | Sends an HTML patch as a 200 response. Without a selector, Datastar matches elements by ID. |

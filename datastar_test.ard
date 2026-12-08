@@ -1,0 +1,61 @@
+use ard/testing
+
+use dope/datastar as ds
+use dram
+
+private struct Form {
+  title: Str,
+  count: Int,
+  note: Str?,
+}
+
+private fn request(method: Str, path: Str, body: Str) dram::Request {
+  mut req = dram::Request::new(method, path)
+  req.body = body.bytes()
+  req
+}
+
+test fn decode_signals_returns_a_new_value_from_the_body() Void!Str {
+  let req = request(
+    "POST",
+    "/?datastar=%7B%22title%22%3A%22query%22%7D",
+    "{{\"title\":\"body\",\"count\":2,\"note\":\"\"}}",
+  )
+  let form = try ds::decode_signals<Form>(req)
+  try testing::assert(form.title == "body" and form.count == 2, "expected body signals")
+  testing::assert(form.note.is_some() and form.note.or("missing") == "", "empty note is present")
+}
+
+test fn decode_signals_does_not_return_partially_decoded_values() Void!Str {
+  let req = request("POST", "/", "{{\"title\":\"decoded first\",\"count\":\"not an integer\"}}")
+  match ds::decode_signals<Form>(req) {
+    ok(form) => testing::fail("returned a partial form: {form.title}"),
+    err(problem) => testing::assert(problem != "", "expected a decode error"),
+  }
+}
+
+test fn decode_signals_reads_get_and_delete_from_the_query() Void!Str {
+  for method in ["GET", "DELETE"] {
+    let req = request(
+      method,
+      "/?datastar=%7B%22title%22%3A%22query%22%2C%22count%22%3A3%7D",
+      "not JSON",
+    )
+    let form = try ds::decode_signals<Form>(req)
+    try testing::assert(form.title == "query" and form.count == 3, "expected query signals")
+    try testing::assert(not form.note.is_some(), "missing note must be none")
+  }
+  let empty = try ds::decode_signals<Form>(request("GET", "/", "not JSON"))
+  testing::assert(
+    empty.title == "" and empty.count == 0,
+    "absent query defaults to an empty object",
+  )
+}
+
+test fn decode_signals_rejects_top_level_null() Void!Str {
+  let req = request("POST", "/", "null")
+  match ds::decode_signals<Form>(req) {
+    ok(_) => testing::fail("returned a form for null"),
+    err(problem) => testing::assert(problem == "expected non-null signals", problem),
+  }
+}
