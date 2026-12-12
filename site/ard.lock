@@ -11,12 +11,12 @@
       "integrity": "sha256:2ab11f259b270da01030b9c9fbfb7c61c90194aa8e03e26a60d11462dae3a6b8"
     },
     {
-      "id": "git:dbd22b93548952f7:49bc5eb9a216e3e5bab395080a4c50b2719e90f8",
+      "id": "git:dbd22b93548952f7:b14ffb32392e415e7e06c81310add4f4a009fe01",
       "name": "dope",
       "git": "https://github.com/akonwi/dope.git",
-      "commit": "49bc5eb9a216e3e5bab395080a4c50b2719e90f8",
-      "requested": "v0.5.0",
-      "integrity": "sha256:cdb1275e944cc2c420eb7a07383203c5faed64d01303e63e57349329deb003c5",
+      "commit": "b14ffb32392e415e7e06c81310add4f4a009fe01",
+      "requested": "v0.6.0",
+      "integrity": "sha256:5c37d2e23b8e7500dbc6a27f7c9141535afc5792ce0e4c5d6ed5fef885f6e68b",
       "dependencies": {
         "dram": "git:1e87c43dc8d1202a:a00bfd55934f1f0d55b914738e7ffb7166ad1809"
       }
@@ -26,7 +26,7 @@
       "name": "site",
       "path": ".",
       "dependencies": {
-        "dope": "git:dbd22b93548952f7:49bc5eb9a216e3e5bab395080a4c50b2719e90f8",
+        "dope": "git:dbd22b93548952f7:b14ffb32392e415e7e06c81310add4f4a009fe01",
         "dram": "git:1e87c43dc8d1202a:a00bfd55934f1f0d55b914738e7ffb7166ad1809"
       }
     }
