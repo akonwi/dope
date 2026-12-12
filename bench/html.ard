@@ -1,0 +1,88 @@
+use dope/html as h
+use go:fmt
+
+fn render() Str {
+  let items = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+  let groups = [
+    "Drawing",
+    "Painting",
+    "Paper",
+    "Studio",
+    "Tools",
+    "Books",
+    "Craft",
+    "Design",
+    "Framing",
+    "Print",
+  ]
+  h::document(
+    "Art & Design Supplies",
+    head: [h::stylesheet("/assets/store.css")],
+    body: [
+      h::header(children: [h::h1(text: "Art & Design Supplies")]),
+      h::main(
+        children: [
+          h::each(groups, fn(group: Str) h::Html {
+            h::section(
+              class: "collection",
+              aria_label: group,
+              children: [
+                h::h2(text: group),
+                h::div(
+                  class: "product-grid",
+                  children: [
+                    h::each(items, fn(n: Int) h::Html {
+                      card(group, n)
+                    }),
+                  ],
+                ),
+              ],
+            )
+          }),
+        ],
+      ),
+      h::footer(text: "Shop supplies for your studio."),
+    ],
+    body_class: "storefront",
+  ).to_str()
+}
+
+private fn card(group: Str, n: Int) h::Html {
+  let name = "{group} set {n}"
+  let link = "/products/{group}/{n}"
+  h::article(
+    class: "product-card",
+    attrs: [h::attr("data-product", link)],
+    children: [
+      h::a(
+        class: "product-thumbnail",
+        href: link,
+        children: [
+          h::img(
+            src: "{link}.webp",
+            alt: name,
+            width: 300,
+            height: 300,
+            attrs: [h::attr("loading", "lazy"), h::attr("decoding", "async")],
+          ),
+        ],
+      ),
+      h::div(
+        class: "product-details",
+        children: [
+          h::h3(children: [h::a(href: link, text: name)]),
+          h::p(
+            class: "description",
+            text: "For sketching, practice & everyday work. A versatile set for the studio or classroom.",
+          ),
+          h::span(class: "price", text: "$24.95"),
+          h::button(type_: "button", class: "add-to-cart", aria_label: "Add {name}", text: "Add to cart"),
+        ],
+      ),
+    ],
+  )
+}
+
+fn main() {
+  fmt::Println(render())
+}

@@ -238,3 +238,60 @@ test fn invalid_tags_panic() Void!Str {
   )
   testing::pass()
 }
+
+test fn elements_keep_attribute_order_and_escape_values() Void!Str {
+  let attrs = [h::none(), h::Attr{name: "data-flag"}, h::attr("class", "last")]
+  let button = h::button(
+    id: "",
+    class: "first",
+    type_: "button",
+    title: "<>&\"'",
+    role: "menuitem",
+    style: "",
+    hidden: true,
+    aria_label: "Two & three",
+    attrs: attrs,
+    text: "&<",
+    children: [h::Html{value: "<b>raw</b>"}, h::empty(), h::text("é\"'")],
+  )
+  try same(
+    button.value,
+    "<button id=\"\" class=\"first\" type=\"button\" title=\"&lt;&gt;&amp;&#34;&#39;\" role=\"menuitem\" style=\"\" hidden aria-label=\"Two &amp; three\" data-flag class=\"last\">&amp;&lt;<b>raw</b>é&#34;&#39;</button>",
+  )
+  try same(
+    h::input(name: "", hidden: false, attrs: attrs).to_str(),
+    "<input name=\"\" data-flag class=\"last\">",
+  )
+  testing::pass()
+}
+
+test fn fragments_and_each_keep_child_order() Void!Str {
+  try same(h::fragment([]).to_str(), "")
+  try same(h::fragment([h::raw("<i>ok</i>")]).to_str(), "<i>ok</i>")
+  try same(h::fragment([h::empty(), h::text("&"), h::raw("<br>"), h::empty()]).to_str(), "&amp;<br>")
+  let seen = &mut List::new<Str>()
+  let result = h::each(["b", "a", "b"], fn(s: Str) h::Html {
+    seen.push(s)
+    h::li(text: s)
+  })
+  try same(strings::Join(seen.*, ","), "b,a,b")
+  try same(result.to_str(), "<li>b</li><li>a</li><li>b</li>")
+  let empty: [Str] = []
+  try same(h::each(empty, h::text).to_str(), "")
+  testing::pass()
+}
+
+test fn document_renders_head_and_body_without_reescaping() Void!Str {
+  try same(
+    h::document(
+      "A & B",
+      lang: "a\"b",
+      head: [h::raw("<style></style>"), h::meta(name: "robots", content: "noindex")],
+      body: [h::text("<"), h::p(text: "Hi")],
+      body_class: "",
+      body_attrs: [h::none(), h::flag("hidden")],
+    ).to_str(),
+    "<!doctype html><html lang=\"a&#34;b\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>A &amp; B</title><style></style><meta name=\"robots\" content=\"noindex\"></head><body hidden>&lt;<p>Hi</p></body></html>",
+  )
+  testing::pass()
+}

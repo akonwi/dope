@@ -51,11 +51,11 @@ fn when(condition: Bool, content: Html) Html {
 
 // Render one item per element of a list.
 fn each(items: [$T], render: fn($T) Html) Html {
-  let parts = &mut List::new<Str>()
-  for item in items {
-    parts.push(render(item).to_str())
+  let children = &mut List::new<Html>(items.size())
+  for item, index in items {
+    children.set(index, render(item))
   }
-  Html{value: strings::Join(parts.*, "")}
+  fragment(children.*)
 }
 
 // A class list from `(name, on)` pairs, keeping the names that are on, in
@@ -150,63 +150,105 @@ fn void_el(
 }
 
 private fn element(tag: Str, children: [Html]?, text: Str?, common: Common, extra: [Attr]) Html {
-  let escaped = match text {
-    content => gohtml::EscapeString(content),
-    _ => "",
-  }
-  Html{
-    value: "<{tag}{render_attrs(all_attrs(common, extra))}>{escaped}{join(children.or([]))}</{tag}>",
-  }
+  let kids = children.or([])
+  let escaped = gohtml::EscapeString(text.or(""))
+  let out = &mut strings::Builder{}
+  out.Grow(tag.size() * 2 + escaped.size() + 5)
+  write_start(out, tag, common, extra)
+  // Reserve the remaining space after attributes. No growing or joining
+  // children while copying their markup into the result.
+  out.Grow(escaped.size() + children_size(kids) + tag.size() + 3)
+  out.WriteString(escaped)
+  write_children(out, kids)
+  out.WriteString("</")
+  out.WriteString(tag)
+  out.WriteString(">")
+  Html{value: out.String()}
 }
 
 private fn void_element(tag: Str, common: Common, extra: [Attr]) Html {
-  Html{value: "<{tag}{render_attrs(all_attrs(common, extra))}>"}
+  let out = &mut strings::Builder{}
+  out.Grow(tag.size() + 2)
+  write_start(out, tag, common, extra)
+  Html{value: out.String()}
 }
 
 // `id`, `class`, element-specific attributes, the other common ones, then
 // the caller's `attrs`.
-private fn all_attrs(common: Common, extra: [Attr]) [Attr] {
-  let all = &mut List::new<Attr>()
-  all.push(optional("id", common.id))
-  all.push(nonempty("class", common.class.or("")))
+private fn write_start(out: &mut strings::Builder, tag: Str, common: Common, extra: [Attr]) {
+  out.WriteString("<")
+  out.WriteString(tag)
+  write_optional(out, "id", common.id)
+  let class = common.class.or("")
+  if class != "" {
+    write_value(out, "class", class)
+  }
   for attribute in extra {
-    all.push(attribute)
+    if attribute.name != "" {
+      write_attr(out, attribute.name, attribute.value)
+    }
   }
-  all.push(optional("title", common.title))
-  all.push(optional("role", common.role))
-  all.push(optional("style", common.style))
-  all.push(optional_flag("hidden", common.hidden))
-  all.push(optional("aria-label", common.aria_label))
+  write_optional(out, "title", common.title)
+  write_optional(out, "role", common.role)
+  write_optional(out, "style", common.style)
+  if common.hidden.or(false) {
+    out.WriteString(" hidden")
+  }
+  write_optional(out, "aria-label", common.aria_label)
   for attribute in common.attrs.or([]) {
-    all.push(attribute)
+    if attribute.name != "" {
+      // Validate even attributes constructed directly by the caller.
+      write_attr(out, checked_name(attribute.name), attribute.value)
+    }
   }
-  all.*
+  out.WriteString(">")
 }
 
+private fn write_optional(out: &mut strings::Builder, name: Str, value: Str?) {
+  match value {
+    present => write_value(out, name, present),
+    _ => (),
+  }
+}
+
+private fn write_attr(out: &mut strings::Builder, name: Str, value: Str?) {
+  match value {
+    present => write_value(out, name, present),
+    _ => {
+      out.WriteString(" ")
+      out.WriteString(name)
+    },
+  }
+}
+
+private fn write_value(out: &mut strings::Builder, name: Str, value: Str) {
+  let escaped = gohtml::EscapeString(value)
+  out.Grow(name.size() + escaped.size() + 4)
+  out.WriteString(" ")
+  out.WriteString(name)
+  out.WriteString("=\"")
+  out.WriteString(escaped)
+  out.WriteString("\"")
+}
+
+// Only used with literal, known-valid names in the element helpers below.
 private fn optional(name: Str, value: Str?) Attr {
   match value {
-    present => attr(name, present),
+    present => Attr{name, value},
     _ => none(),
-  }
-}
-
-private fn nonempty(name: Str, value: Str) Attr {
-  match value == "" {
-    true => none(),
-    false => attr(name, value),
   }
 }
 
 private fn optional_int(name: Str, value: Int?) Attr {
   match value {
-    number => attr(name, strconv::Itoa(number)),
+    number => Attr{name, value: Maybe::new(strconv::Itoa(number))},
     _ => none(),
   }
 }
 
 private fn optional_flag(name: Str, on: Bool?) Attr {
   match on.or(false) {
-    true => flag(name),
+    true => Attr{name},
     false => none(),
   }
 }
@@ -221,35 +263,48 @@ fn document(
   body_class: Str?,
   body_attrs: [Attr]?,
 ) Html {
-  let meta = "<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-  let body_tag = "<body{render_attrs(all_attrs(Common{class: body_class, attrs: body_attrs}, []))}>"
-  Html{
-    value: "<!doctype html><html lang=\"{gohtml::EscapeString(lang.or("en"))}\"><head>{meta}<title>{gohtml::EscapeString(title)}</title>{join(head.or([]))}</head>{body_tag}{join(body.or([]))}</body></html>",
-  }
+  let opening = "<!doctype html><html lang=\"{gohtml::EscapeString(lang.or("en"))}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{gohtml::EscapeString(title)}</title>"
+  let body_tag = void_element("body", Common{class: body_class, attrs: body_attrs}, []).value
+  let head_children = head.or([])
+  let body_children = body.or([])
+  let out = &mut strings::Builder{}
+  out.Grow(
+    opening.size() + children_size(head_children) + "</head>".size() + body_tag.size() + children_size(body_children) + "</body></html>".size(),
+  )
+  out.WriteString(opening)
+  write_children(out, head_children)
+  out.WriteString("</head>")
+  out.WriteString(body_tag)
+  write_children(out, body_children)
+  out.WriteString("</body></html>")
+  Html{value: out.String()}
 }
 
 private fn join(children: [Html]) Str {
-  let parts = &mut List::new<Str>()
-  for child in children {
-    parts.push(child.to_str())
+  match children.size() {
+    0 => "",
+    1 => children.at(0).expect("one child").value,
+    _ => {
+      let out = &mut strings::Builder{}
+      out.Grow(children_size(children))
+      write_children(out, children)
+      out.String()
+    },
   }
-  strings::Join(parts.*, "")
 }
 
-// Attributes in order, skipping `none()`. Names are checked again here so an
-// `Attr` built directly can't write markup either.
-private fn render_attrs(attrs: [Attr]) Str {
-  let parts = &mut List::new<Str>()
-  for attribute in attrs {
-    if attribute.name != "" {
-      let name = checked_name(attribute.name)
-      match attribute.value {
-        value => parts.push(" {name}=\"{gohtml::EscapeString(value)}\""),
-        _ => parts.push(" {name}"),
-      }
-    }
+private fn children_size(children: [Html]) Int {
+  mut size = 0
+  for child in children {
+    size = size + child.value.size()
   }
-  strings::Join(parts.*, "")
+  size
+}
+
+private fn write_children(out: &mut strings::Builder, children: [Html]) {
+  for child in children {
+    out.WriteString(child.value)
+  }
 }
 
 // Names. Tags and attribute names come from code, so an invalid one is a bug:

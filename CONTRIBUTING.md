@@ -83,6 +83,16 @@ network access. Run it with:
 
 It scaffolds an app, builds it, serves it on loopback, and requests it.
 
+Benchmark the HTML builder with a storefront-sized page:
+
+```sh
+./bench/html.sh -count=5
+```
+
+The benchmark includes view construction and serialization, but no HTTP,
+compression, or database work. It reports time, allocated bytes, and
+allocations per render. Extra arguments are passed to `go test`.
+
 ## Browser tests
 
 The browser tests use [Playwright](https://playwright.dev) with Chromium,
